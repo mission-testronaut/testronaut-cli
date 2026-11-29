@@ -35,6 +35,7 @@ import { launchProtocol, unwrapLaunchProtocol } from '../core/launchProtocol.js'
 import { humanActionMetadata } from '../core/humanAction.js';
 
 export { launchProtocol };
+export { classifyHumanAction, humanActionMetadata } from '../core/humanAction.js';
 
 // Check process env for debug toggles (shared helper for tests and CLI).
 const isDebugEnabled = () => {
