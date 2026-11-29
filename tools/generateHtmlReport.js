@@ -53,6 +53,7 @@ export function generateHtmlReport(report, outputPath) {
     status === 'passed' && verification === 'limited_evidence' ? '⚠️ Passed · limited evidence' :
     status === 'passed' ? '✅ Passed' :
     status === 'recovered' ? '⚠️ Passed after recovery' :
+    status === 'human_action_required' ? '👤 Human action required' :
     status === 'failed' ? '❌ Failed' : (status || '—');
   const providerKey = String(llm.provider ?? '').trim().toLowerCase() === 'claude'
     ? 'anthropic'
@@ -206,7 +207,7 @@ export function generateHtmlReport(report, outputPath) {
     const type = String(m.submissionType || 'mission').toLowerCase();
     const typeLabel = (type === 'premission' || type === 'postmission') ? type : 'mission';
     const prettyTitle = `${esc(m.missionName || 'Mission')} — ${typeLabel}${m.submissionName ? `: ${esc(m.submissionName)}` : ''}`;
-    const statusClass = m.status === 'failed' ? 'bad' : (m.status === 'recovered' || m.verification === 'limited_evidence' ? 'warn' : (m.status === 'passed' ? 'ok' : ''));
+    const statusClass = m.status === 'failed' ? 'bad' : (m.status === 'human_action_required' || m.status === 'recovered' || m.verification === 'limited_evidence' ? 'warn' : (m.status === 'passed' ? 'ok' : ''));
     const recoveries = Array.isArray(m.recoveries) ? m.recoveries : [];
     const recoveryItems = recoveries.length ? `
       <div class="recoveries">
@@ -241,6 +242,7 @@ export function generateHtmlReport(report, outputPath) {
 
   const groupStatus = (subs) => subs.some(s => s.status === 'failed')
     ? 'failed'
+    : subs.some(s => s.status === 'human_action_required') ? 'human_action_required'
     : subs.some(s => s.status === 'recovered') ? 'recovered' : 'passed';
 
   const missionGroupBlock = (missionName, subs) => {
@@ -277,7 +279,7 @@ export function generateHtmlReport(report, outputPath) {
         <summary>
           <span class="name">${esc(missionName)}</span>
           <span class="mission-tags">${tags.map(tag => `<span class="tag-small" style="${tagStyle(tag)}">${esc(tag)}</span>`).join('')}</span>
-          <span class="status ${status === 'failed' ? 'bad' : status === 'recovered' || verification === 'limited_evidence' ? 'warn' : 'ok'}">${badge(status, verification)}</span>
+          <span class="status ${status === 'failed' ? 'bad' : status === 'human_action_required' || status === 'recovered' || verification === 'limited_evidence' ? 'warn' : 'ok'}">${badge(status, verification)}</span>
           <span class="meta">${sourceFiles.length ? `${sourceFiles.map(esc).join(', ')} • ` : ''}submissions: ${subs.length} • steps: ${totalSteps} • duration: ${groupDur}s • ${esc(tokenMeta(groupModelUsage, groupJevUsage))}</span>
           <span class="toolbar">
             <button class="btn-mini toggle" data-scope="mission" aria-label="Expand">▼</button>
@@ -299,9 +301,10 @@ export function generateHtmlReport(report, outputPath) {
     acc.total += 1;
     acc.passed += st === 'passed' ? 1 : 0;
     acc.recovered += st === 'recovered' ? 1 : 0;
+    acc.humanActionRequired += st === 'human_action_required' ? 1 : 0;
     acc.failed += st === 'failed' ? 1 : 0;
     return acc;
-  }, { total: 0, passed: 0, recovered: 0, failed: 0 });
+  }, { total: 0, passed: 0, recovered: 0, humanActionRequired: 0, failed: 0 });
 
   const html = `<!DOCTYPE html>
 <html>
@@ -590,6 +593,7 @@ export function generateHtmlReport(report, outputPath) {
     <div class="pill">Missions: ${esc(summary.totalMissions ?? totals.total)}</div>
     <div class="pill ok">Passed: ${esc(summary.passed ?? totals.passed)}</div>
     <div class="pill warn">Recovered: ${esc(summary.recovered ?? totals.recovered)}</div>
+    <div class="pill warn">Human action: ${esc(summary.humanActionRequired ?? totals.humanActionRequired)}</div>
     <div class="pill bad">Failed: ${esc(summary.failed ?? totals.failed)}</div>
     ${optimization?.configured ? `<div class="pill">Optimization: ${esc(optimization.objective)} (${esc(optimization.mode)})</div>` : ''}
     ${Object.entries(reportModelUsage.byModel).length > 1

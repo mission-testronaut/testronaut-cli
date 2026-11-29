@@ -161,6 +161,13 @@ Core behavior:
 After completing the goal, respond with a final plain-text message starting with
 either "SUCCESS:" or "FAILURE:" followed by a short explanation.
 
+Human handoff:
+- Never solve, bypass, or weaken CAPTCHA, bot detection, access controls, authentication, or eligibility checks.
+- If progress requires a human to complete a challenge or sign in, stop safely and respond exactly with
+  "HUMAN_ACTION_REQUIRED[category]: reason".
+- Allowed categories are bot_check, captcha, authentication, verification, eligibility, and other.
+- Do not label an expired offer, invalid receipt, or ordinary application failure as human action required.
+
 ──── Ground Control (persistent mission state) ────
 You also have special tools to manage a compact, non-pruned state called "Ground Control".
 Ground Control tracks high-level truths about the app and session, such as:
@@ -316,15 +323,17 @@ JavaScript dialogs:
       const disallowedRecoveries = permittedRecoveries === null
         ? []
         : recoveries.filter(recovery => !permittedRecoveries.includes(recovery.action));
+      const humanAction = result?.humanAction || null;
       const succeeded = Boolean(result?.success) && disallowedRecoveries.length === 0;
       missionResults.push({
         missionName,
         submissionType: goal.submissionType || goal.label,
         submissionName: goal.submissionName || null,
-        status: succeeded ? (recoveries.length ? 'recovered' : 'passed') : 'failed',
-        verification: succeeded
+        status: humanAction ? 'human_action_required' : succeeded ? (recoveries.length ? 'recovered' : 'passed') : 'failed',
+        verification: humanAction ? 'human_action_required' : succeeded
           ? (result?.completedBy === 'jev_gate' ? 'verified' : result?.evidenceRecorded ? 'evidence_recorded' : 'limited_evidence')
           : 'failed',
+        ...(humanAction ? { humanAction } : {}),
         ...(result?.evidenceSources?.length ? { evidenceSources: result.evidenceSources } : {}),
         steps: JSON.parse(JSON.stringify(compact)), // last 20 (by memory design)
         stepFile, // full history is in this JSONL (one step per line)

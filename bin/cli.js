@@ -1205,7 +1205,7 @@ const runFile = async (filePath) => {
         durationMs: Math.max(0, missionFileEndTime - missionFileStartTime),
       });
       const missionResults = Array.isArray(result) ? result : [result];
-      return !missionResults.some(item => item?.status === 'failed' || (strictRecovery && item?.status === 'recovered'));
+      return !missionResults.some(item => ['failed', 'human_action_required'].includes(item?.status) || (strictRecovery && item?.status === 'recovered'));
     }
     console.error(`❌ Mission does not export executeMission(): ${filePath}`);
   } catch (err) {
@@ -1291,6 +1291,7 @@ const report = {
     totalMissions: flatMissions.length,
     passed: flatMissions.filter(m => m.status === 'passed').length,
     recovered: flatMissions.filter(m => m.status === 'recovered').length,
+    humanActionRequired: flatMissions.filter(m => m.status === 'human_action_required').length,
     failed: flatMissions.filter(m => m.status === 'failed').length,
   },
   missions: flatMissions

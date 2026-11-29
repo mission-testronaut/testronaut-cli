@@ -53,6 +53,7 @@ import { maskPreview, redactArgs, redactPasswordInText } from './redaction.js';
 import { buildJevShadowState, buildJevStrategyQuestions, evaluateJevCompletionCandidate, evaluateJevShadow, extractJevStrategyResults, resolveJevShadowConfig, sanitizeJevShadowEvents } from './jevShadow.js';
 import { buildBrowserEvidence, collectBrowserControlState, mergeBrowserControlState } from './browserEvidence.js';
 import { chooseJevTurnModel, resolveJevRoutingConfig } from './jevRouting.js';
+import { humanActionMetadata } from './humanAction.js';
 import { 
   sanitizeHeavyToolHistory, 
   pruneConversationContext,
@@ -626,6 +627,22 @@ export const turnLoop = async (
     step.summary = planPlain;
     step.events.unshift(`📝 Plan: ${planDisplay}`);
     console.log(`📝 Plan: ${planDisplay}`);
+
+    // Providers sometimes expose a requested handoff as reasoning/plan text
+    // instead of plain final content. Treat the structured marker as terminal
+    // wherever it appears so the agent does not burn its remaining turn budget.
+    const humanAction = humanActionMetadata(
+      [msg.content, msg.reasoning, planDisplay].filter(Boolean).join('\n'),
+      { storageStatePath: process.env.TESTRONAUT_STORAGE_STATE_PATH },
+    );
+    if (humanAction) {
+      const finalMessage = `HUMAN_ACTION_REQUIRED[${humanAction.category}]: ${humanAction.reason}`;
+      step.events.push(finalMessage);
+      step.result = '👤 Human action required';
+      step.humanAction = humanAction;
+      recordStep(step);
+      return { success: false, finalMessage, humanAction, steps: stepsArchive };
+    }
 
     // ─────────────────────────────────────────────
     // STEP 5: Handle tool/function calls

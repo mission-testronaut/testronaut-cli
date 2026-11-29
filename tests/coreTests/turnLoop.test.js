@@ -183,6 +183,30 @@ describe('turnLoop', () => {
     expect(shared.chromeToolSpies.get_dom).not.toHaveBeenCalled();
   });
 
+  it('stops immediately when a human-action marker appears in model output', async () => {
+    shared.chatMock.mockResolvedValueOnce({
+      message: {
+        role: 'assistant',
+        content: 'HUMAN_ACTION_REQUIRED[bot_check]: Complete the controlled checkpoint.',
+      },
+      usage: { total_tokens: 12 },
+      headers: {},
+    });
+
+    const result = await turnLoop(browser, baseMessages(), 20, 0, 0, {}, {
+      steps: [],
+      missionName: 'human handoff',
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.humanAction).toMatchObject({
+      category: 'bot_check',
+      reason: 'Complete the controlled checkpoint.',
+    });
+    expect(result.steps).toHaveLength(1);
+    expect(shared.chatMock).toHaveBeenCalledTimes(1);
+  });
+
   it('reports browser-native dialog appearance and response to the model and mission step', async () => {
     const dialog = {
       event: 'javascript_dialog',
