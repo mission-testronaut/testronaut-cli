@@ -323,15 +323,17 @@ JavaScript dialogs:
       const disallowedRecoveries = permittedRecoveries === null
         ? []
         : recoveries.filter(recovery => !permittedRecoveries.includes(recovery.action));
+      const humanAction = result?.humanAction || null;
       const succeeded = Boolean(result?.success) && disallowedRecoveries.length === 0;
       missionResults.push({
         missionName,
         submissionType: goal.submissionType || goal.label,
         submissionName: goal.submissionName || null,
-        status: succeeded ? (recoveries.length ? 'recovered' : 'passed') : 'failed',
-        verification: succeeded
+        status: humanAction ? 'human_action_required' : succeeded ? (recoveries.length ? 'recovered' : 'passed') : 'failed',
+        verification: humanAction ? 'human_action_required' : succeeded
           ? (result?.completedBy === 'jev_gate' ? 'verified' : result?.evidenceRecorded ? 'evidence_recorded' : 'limited_evidence')
           : 'failed',
+        ...(humanAction ? { humanAction } : {}),
         ...(result?.evidenceSources?.length ? { evidenceSources: result.evidenceSources } : {}),
         steps: JSON.parse(JSON.stringify(compact)), // last 20 (by memory design)
         stepFile, // full history is in this JSONL (one step per line)
