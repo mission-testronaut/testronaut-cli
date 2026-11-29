@@ -32,6 +32,7 @@ import { redactPasswordInText } from '../core/redaction.js';
 import { loadConfig, enforceTurnBudget, getRetryLimit, getDomListLimit, getAutomaticDomLimit, getResourceGuardConfig, getHumanInputConfig } from '../core/config.js';
 import { normalizeTags } from '../core/tags.js';
 import { launchProtocol, unwrapLaunchProtocol } from '../core/launchProtocol.js';
+import { humanActionMetadata } from '../core/humanAction.js';
 
 export { launchProtocol };
 
@@ -238,17 +239,26 @@ export async function runMissions({ preMission, mission, postMission, tags = [],
   for (const result of success) {
     result.tags = result.submissionType === 'mission' ? missionTags : [];
     const terminalResult = result.steps?.at(-1)?.result || '';
+    const resultTrace = (result.steps || []).flatMap(step => [step?.result, ...(step?.events || [])]).filter(Boolean).join('\n');
     // Preserve compatibility with older/custom agents that communicate the
     // terminal verdict through step text but return an inconsistent status.
-    if (/\bfailure\b|mission incomplete/i.test(terminalResult)) {
+    const humanAction = humanActionMetadata(resultTrace || terminalResult, { storageStatePath: process.env.TESTRONAUT_STORAGE_STATE_PATH });
+    if (humanAction) {
+      result.status = 'human_action_required';
+      result.humanAction = humanAction;
+      result.verification = 'human_action_required';
+    } else if (/\bfailure\b|mission incomplete/i.test(terminalResult)) {
       result.status = 'failed';
     }
   }
 
   const failed = success.some(result => result.status === 'failed');
+  const humanActionRequired = success.some(result => result.status === 'human_action_required');
   const recovered = success.some(result => result.status === 'recovered');
   const limitedEvidence = success.some(result => result.verification === 'limited_evidence');
-  console.log(failed
+  console.log(humanActionRequired
+    ? '\n👤 Mission paused for human action.'
+    : failed
     ? '\n❌ Mission incomplete.'
     : limitedEvidence
       ? recovered

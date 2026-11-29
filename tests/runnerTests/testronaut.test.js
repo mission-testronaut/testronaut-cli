@@ -176,6 +176,23 @@ describe('cli/testronaut.runMissions (with enforceTurnBudget)', () => {
     log.mockRestore();
   });
 
+  it('returns a structured human handoff for bot protection', async () => {
+    loadConfig.mockResolvedValue({});
+    enforceTurnBudget.mockReturnValue({ effectiveMax: 20, limits: {}, notes: [], strict: false });
+    process.env.TESTRONAUT_STORAGE_STATE_PATH = '/tmp/mission-state.json';
+    runAgent.mockResolvedValue([{ steps: [{ result: 'HUMAN_ACTION_REQUIRED[bot_check]: Complete the browser check.' }], status: 'failed' }]);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    const result = await runMissions({ mission: 'Open protected page' }, 'Handoff');
+
+    expect(result[0]).toMatchObject({
+      status: 'human_action_required',
+      humanAction: { category: 'bot_check', resumable: true, resume: { available: true, strategy: 'playwright_storage_state' } },
+    });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('paused for human action'));
+    log.mockRestore();
+  });
+
   it('adds normalized tags only to main mission submissions', async () => {
     loadConfig.mockResolvedValue({ addTags: ['staging', 'Smoke'] });
     enforceTurnBudget.mockReturnValue({ effectiveMax: 20, limits: {}, notes: [], strict: false });

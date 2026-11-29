@@ -51,6 +51,15 @@ describe('generateHtmlReport', () => {
     expect(html).toContain('message missing');
     expect(html).toContain('./screenshots/recovery.png');
   });
+  it('renders human handoffs separately from failures', () => {
+    const outPath = path.join(tmpDir, 'human-action.html');
+    generateHtmlReport({ summary: { humanActionRequired: 1, failed: 0 }, missions: [{
+      missionName: 'Protected survey', status: 'human_action_required', humanAction: { category: 'bot_check' }, steps: [],
+    }] }, outPath);
+    const html = fs.readFileSync(outPath, 'utf8');
+    expect(html).toContain('Human action required');
+    expect(html).toContain('Human action: 1');
+  });
   it('points local reports to hosted analytics for the same run', () => {
     const report = { runId: 'run_analytics_123', missions: [] };
     const outPath = path.join(tmpDir, 'analytics-cta.html');
