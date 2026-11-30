@@ -54,6 +54,7 @@ import { buildJevShadowState, buildJevStrategyQuestions, evaluateJevCompletionCa
 import { buildBrowserEvidence, collectBrowserControlState, mergeBrowserControlState } from './browserEvidence.js';
 import { chooseJevTurnModel, resolveJevRoutingConfig } from './jevRouting.js';
 import { humanActionMetadata } from './humanAction.js';
+import { waitForExternalControl } from './externalControl.js';
 import { 
   sanitizeHeavyToolHistory, 
   pruneConversationContext,
@@ -461,6 +462,12 @@ export const turnLoop = async (
       result: '🟡 In Progress',
       missionName,
     };
+    const boundaryControl = await waitForExternalControl();
+    if (boundaryControl.resumed) {
+      messages.push({ role: 'user', content: 'A human temporarily controlled the browser. Re-observe the current page and continue from its actual state. Do not assume the previously planned action is still appropriate.' });
+      await pushDOMAssistant(browser, messages, agentMemory, { limit: 15000 });
+      step.events.push('👤 Human returned browser control; refreshed the page state.');
+    }
     const modelRouting = chooseJevTurnModel(nextJevStrategy, jevRoutingConfig, {
       provider: PROVIDER_ID,
       primaryModel: MODEL_ID,
@@ -665,7 +672,11 @@ export const turnLoop = async (
         let result;
         let errorMessage = null;
         try {
-          if (fnName === 'set_ground_control_state') {
+          const toolControl = await waitForExternalControl();
+          if (toolControl.resumed) {
+            result = 'SKIPPED: A human changed the browser while this action was pending. Re-observe the page before choosing another action.';
+            step.events.push('👤 Skipped a stale browser action after human takeover.');
+          } else if (fnName === 'set_ground_control_state') {
             applyGroundControlUpdate(groundControl, args);
             result = { ok: true, groundControl };
           } else if (fnName === 'record_mission_telemetry') {

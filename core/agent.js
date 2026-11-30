@@ -29,6 +29,7 @@ import { applyGroundControlUpdate, createEmptyGroundControl, summarizeGroundCont
 import fs from 'fs';
 import path from 'path';
 import { hasCompletedLaunchProtocol, markLaunchProtocolCompleted } from './launchProtocol.js';
+import { holdBrowserOpenForReview } from './externalControl.js';
 
 /**
  * Execute goals with a browser agent.
@@ -368,6 +369,12 @@ JavaScript dialogs:
       : '✅ Mission accomplished.\n');
     return missionResults;
   } finally {
+    // A mission-level human question must be returned to the caller immediately.
+    // Holding the browser here would delay publication of the question until the
+    // review timeout expires.
+    if (!/HUMAN_INPUT_REQUIRED/i.test(result?.finalMessage || '')) {
+      await holdBrowserOpenForReview();
+    }
     await browser.close();
   }
 }
