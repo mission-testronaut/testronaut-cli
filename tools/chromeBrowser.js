@@ -78,6 +78,7 @@ export class ChromeBrowser {
     this.remoteEndpoint = options.remoteEndpoint;
     this.liveViewPath = options.liveViewPath;
     this.liveViewInteractable = options.liveViewInteractable === true;
+    this._liveViewPublished = false;
     this.dialogRules = [];
     this.dialogEvents = [];
     this._dialogRuleSequence = 0;
@@ -769,16 +770,15 @@ export class ChromeBrowser {
       }
     });
     await first.addStyleTag({ content: `*{animation-duration:.001s!important;transition-duration:.001s!important}` }).catch(() => {});
-    await this._publishLiveView(first);
   }
 
   async _publishLiveView(page = this.page) {
-    if (!this.liveViewPath || !page || !this.context?.newCDPSession) return null;
+    if (this._liveViewPublished || !this.liveViewPath || !page || !this.context?.newCDPSession) return null;
     const cdp = await this.context.newCDPSession(page);
     const result = await cdp.send('Browserless.liveURL', {
       interactable: this.liveViewInteractable,
       resizable: false,
-      showBrowserInterface: true,
+      showBrowserInterface: false,
       timeout: 30 * 60 * 1000,
     });
     const liveURL = result?.liveURL;
@@ -791,11 +791,13 @@ export class ChromeBrowser {
       interactable: this.liveViewInteractable,
       createdAt: new Date().toISOString(),
     }), { mode: 0o600 });
+    this._liveViewPublished = true;
     return liveURL;
   }
 
   async navigate({ url, loaderAware = true, loaderSelectors, transientUrlRe }) {
     await this.page.goto(url, { timeout: 30_000, waitUntil: 'domcontentloaded' });
+    await this._publishLiveView(this.page);
     // Cheap global stabilization: make sure DOM is there & form container attached if present
     await this.page.waitForLoadState('domcontentloaded').catch(() => {});
     // If you expect a specific route like /sign-in, you can keep this generic and fast:
