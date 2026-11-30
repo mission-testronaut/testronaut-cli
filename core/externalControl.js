@@ -24,3 +24,18 @@ export async function waitForExternalControl(path = process.env.TESTRONAUT_CONTR
     if (current?.state === 'running') return { resumed: true, resumedAt: new Date().toISOString() };
   }
 }
+
+export async function holdBrowserOpenForReview(path = process.env.TESTRONAUT_CONTROL_PATH, { timeoutSeconds, intervalMs = 200 } = {}) {
+  const seconds = Number(timeoutSeconds ?? process.env.TESTRONAUT_LIVE_VIEW_LINGER_SECONDS ?? 0);
+  if (!path || !Number.isFinite(seconds) || seconds <= 0) return { held: false };
+  const current = await readState(path);
+  if (current?.state === 'cancelled') return { held: false };
+  const deadline = Date.now() + Math.min(seconds, 300) * 1000;
+  await writeState(path, { state: 'paused', phase: 'review', pausedAt: new Date().toISOString() });
+  while (Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, intervalMs));
+    const state = await readState(path);
+    if (state?.state === 'running' || state?.state === 'cancelled') return { held: true, released: true };
+  }
+  return { held: true, released: false };
+}

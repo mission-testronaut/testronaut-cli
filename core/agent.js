@@ -29,6 +29,7 @@ import { applyGroundControlUpdate, createEmptyGroundControl, summarizeGroundCont
 import fs from 'fs';
 import path from 'path';
 import { hasCompletedLaunchProtocol, markLaunchProtocolCompleted } from './launchProtocol.js';
+import { holdBrowserOpenForReview } from './externalControl.js';
 
 /**
  * Execute goals with a browser agent.
@@ -366,6 +367,7 @@ JavaScript dialogs:
       : '✅ Mission accomplished.\n');
     return missionResults;
   } finally {
+    await holdBrowserOpenForReview();
     await browser.close();
   }
 }
