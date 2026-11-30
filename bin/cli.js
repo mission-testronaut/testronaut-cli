@@ -13,6 +13,7 @@
  *   --model <id> / --model=<id>         → sets TESTRONAUT_MODEL env (wins over config file)
  *   --provider <id> / --provider=<id>   → sets TESTRONAUT_PROVIDER env (wins over config file)
  *   --turns <n> / --turns=<n>           → sets TESTRONAUT_TURNS env (wins over config file)
+ *   --head / --headed                    → launch a visible browser for live observation
  *   init / --init                        → scaffolds project + optional Playwright browsers
  *   --dev                                → use staging API base URL
  *   --help                               → prints help
@@ -109,6 +110,9 @@ const uploadScreenshots = !args.includes('--no-upload-screenshots');
 args = args.filter(arg => arg !== '--no-upload-screenshots');
 const strictRecoveryFlag = args.includes('--strict-recovery');
 args = args.filter(arg => arg !== '--strict-recovery');
+const headedMode = args.includes('--head') || args.includes('--headed');
+args = args.filter(arg => arg !== '--head' && arg !== '--headed');
+if (headedMode) process.env.TESTRONAUT_HEADED = '1';
 process.env.TESTRONAUT_SCREENSHOTS = screenshotsEnabled ? '1' : '0';
 
 let sessionMode = 'isolated';
@@ -895,6 +899,7 @@ Options:
   --guardrails[=<mode>]      Opt in to Jev guardrails: live (default), shadow, or off
   --beta-model-routing      Enable beta model switching for cost, balanced, or speed
   --session=<mode>          Browser auth reuse: isolated (default) or shared-auth
+  --head, --headed          Show the live browser while the agent works
   -o, --options key=value   Set run options, such as mfa=github-test-mfa or inbox=github-staging
   --dev                     Use the staging API base URL
   --vercel-bypass=<secret>  Send Vercel protection bypass header for protected deployments
@@ -925,6 +930,7 @@ Examples:
   ${cliName} upload
   ${cliName} serve
   ${cliName} init
+  ${cliName} checkout.mission.js --head
   ${cliName} --tag authentication --tag smoke
   ${cliName} --add-tag staging --add-tag full-test-run
 `;
