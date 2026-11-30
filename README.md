@@ -4,6 +4,22 @@
 
 Define complete user journeys as plain-English *missions*. Testronaut reasons about the interface, chooses browser actions, adapts as the journey unfolds, and produces inspectable reports from real browser sessions.
 
+Watch a mission run in a visible browser with head mode:
+
+```bash
+npx testronaut checkout.mission.js --head
+```
+
+`--headed` is an equivalent alias. The agent can still pause and ask for short
+human input in the terminal; use `--no-human-input` when an unattended run must
+never prompt.
+
+Head mode requires a graphical desktop session. On Linux, `DISPLAY` or
+`WAYLAND_DISPLAY` must be available. A remote shell or CI runner normally has no
+visible desktop; run the command in a local desktop terminal or use display
+forwarding. `xvfb-run` can satisfy Chromium in automation, but its virtual
+display is not visible to the user.
+
 **Official Testronaut ecosystem:** [testronaut.app](https://testronaut.app) · [Documentation](https://docs.testronaut.app) · [Mission Control](https://mission.testronaut.app) · [npm](https://www.npmjs.com/package/testronaut)
 
 > This repository contains the official Testronaut CLI maintained as part of the Testronaut project.

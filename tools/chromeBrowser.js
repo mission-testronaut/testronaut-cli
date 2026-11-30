@@ -32,6 +32,21 @@ const FILES_DIR = path.join('missions', 'files');
 const REPORTS_DIR = process.env.TESTRONAUT_OUTPUT_DIR || path.join('missions', 'mission_reports');
 const FILES_LOG = path.join(REPORTS_DIR, 'files.jsonl');
 
+export function assertHeadedDisplayAvailable({
+  headed = false,
+  platform = process.platform,
+  env = process.env,
+} = {}) {
+  if (!headed || platform !== 'linux') return;
+  if (env.DISPLAY || env.WAYLAND_DISPLAY) return;
+
+  throw new Error(
+    'Head mode needs a graphical Linux session, but DISPLAY and WAYLAND_DISPLAY are not set. ' +
+    'Run this command from a desktop terminal (or connect with X/Wayland forwarding). ' +
+    'For CI or remote shells without a display, omit --head; xvfb-run can provide a virtual display, but it will not be visible.'
+  );
+}
+
 function ensureDir(p) {
   try { fs.mkdirSync(p, { recursive: true }); } catch {}
 }
@@ -57,6 +72,7 @@ export class ChromeBrowser {
 
     this.domListLimit = options.domListLimit;
     this.debugEnabled = !!options.debug;
+    this.headed = !!options.headed;
     this._domLimitLogged = false;
     this.storageStatePath = options.storageStatePath;
     this.dialogRules = [];
@@ -689,6 +705,7 @@ export class ChromeBrowser {
 
 
   async start() {
+    assertHeadedDisplayAvailable({ headed: this.headed });
     try {
       const pw = await loadPlaywright();
       const launchArgs = [
@@ -697,7 +714,7 @@ export class ChromeBrowser {
        ...this._chromiumLaunchArgsForCI(),
      ];
       this.browser = await pw.chromium.launch({ 
-        headless: true,
+        headless: !this.headed,
         args: launchArgs,
       });    
     } catch (err) {
@@ -722,7 +739,7 @@ export class ChromeBrowser {
         ...this._chromiumLaunchArgsForCI(),
       ];
       this.browser = await pw.chromium.launch({
-        headless: true,
+        headless: !this.headed,
         args: launchArgs,
       });
       // return await pw.chromium.launch({ headless: true });

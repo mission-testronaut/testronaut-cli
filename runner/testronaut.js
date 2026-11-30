@@ -43,6 +43,11 @@ const isDebugEnabled = () => {
   return ['1', 'true', 'yes', 'on'].includes(raw);
 };
 
+const isHeadedEnabled = () => {
+  const raw = String(process.env.TESTRONAUT_HEADED || '').trim().toLowerCase();
+  return ['1', 'true', 'yes', 'on'].includes(raw);
+};
+
 // Presentable string for DOM list limit logging/debug output.
 const formatListLimit = (v) => v === Infinity ? 'all' : v;
 
@@ -65,6 +70,7 @@ export async function runMissions({ preMission, mission, postMission, tags = [],
   const humanInput = getHumanInputConfig(cfg);
   const recoveryPolicy = recovery ?? cfg?.recovery;
   const debugEnabled = isDebugEnabled();
+  const headed = isHeadedEnabled();
   const missionTags = normalizeTags([
     ...normalizeTags(tags),
     ...normalizeTags(cfg?.addTags),
@@ -87,6 +93,9 @@ export async function runMissions({ preMission, mission, postMission, tags = [],
   }
   if (!humanInput.enabled) {
     console.log('👤 Human-in-the-loop input tool disabled for this run.');
+  }
+  if (headed) {
+    console.log('👀 Head mode enabled: the browser will stay visible while the agent works.');
   }
   if (debugEnabled) {
     const cfgDomRaw = cfg?.dom?.listItemLimit ?? cfg?.dom?.listLimit ?? cfg?.domListLimit;
@@ -227,6 +236,7 @@ export async function runMissions({ preMission, mission, postMission, tags = [],
       automaticDomLimit: automaticDomLimitInfo.value,
       storageStatePath: process.env.TESTRONAUT_STORAGE_STATE_PATH,
       debug: debugEnabled,
+      ...(headed ? { headed: true } : {}),
       resourceGuard,
       humanInput,
       recovery: recoveryPolicy,
@@ -272,4 +282,4 @@ export async function runMissions({ preMission, mission, postMission, tags = [],
 }
 
 // Exposed for unit tests.
-export const __test__ = { isDebugEnabled, formatListLimit };
+export const __test__ = { isDebugEnabled, isHeadedEnabled, formatListLimit };

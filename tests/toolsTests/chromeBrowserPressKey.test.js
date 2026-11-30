@@ -1,7 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CHROME_TOOL_MAP, ChromeBrowser } from '../../tools/chromeBrowser.js';
+import { assertHeadedDisplayAvailable, CHROME_TOOL_MAP, ChromeBrowser } from '../../tools/chromeBrowser.js';
 
 describe('ChromeBrowser.press_key', () => {
+  it('stores visible-browser mode from constructor options', () => {
+    expect(new ChromeBrowser().headed).toBe(false);
+    expect(new ChromeBrowser({ headed: true }).headed).toBe(true);
+  });
+
+  it('explains when Linux head mode has no graphical display', () => {
+    expect(() => assertHeadedDisplayAvailable({ headed: true, platform: 'linux', env: {} }))
+      .toThrow(/graphical Linux session.*DISPLAY.*WAYLAND_DISPLAY/);
+    expect(() => assertHeadedDisplayAvailable({ headed: true, platform: 'linux', env: { DISPLAY: ':0' } }))
+      .not.toThrow();
+    expect(() => assertHeadedDisplayAvailable({ headed: false, platform: 'linux', env: {} }))
+      .not.toThrow();
+  });
+
   it('presses a key on the active page', async () => {
     const browser = new ChromeBrowser();
     browser.page = { keyboard: { press: vi.fn().mockResolvedValue(undefined) } };
