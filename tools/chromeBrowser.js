@@ -75,6 +75,9 @@ export class ChromeBrowser {
     this.headed = !!options.headed;
     this._domLimitLogged = false;
     this.storageStatePath = options.storageStatePath;
+    this.remoteEndpoint = options.remoteEndpoint;
+    this.liveViewPath = options.liveViewPath;
+    this.liveViewInteractable = options.liveViewInteractable === true;
     this.dialogRules = [];
     this.dialogEvents = [];
     this._dialogRuleSequence = 0;
@@ -706,17 +709,16 @@ export class ChromeBrowser {
 
   async start() {
     assertHeadedDisplayAvailable({ headed: this.headed });
+    const pw = await loadPlaywright();
     try {
-      const pw = await loadPlaywright();
       const launchArgs = [
        '--disable-dev-shm-usage',
        '--disable-gpu',
        ...this._chromiumLaunchArgsForCI(),
      ];
-      this.browser = await pw.chromium.launch({ 
-        headless: !this.headed,
-        args: launchArgs,
-      });    
+      this.browser = this.remoteEndpoint
+        ? await pw.chromium.connectOverCDP(this.remoteEndpoint)
+        : await pw.chromium.launch({ headless: !this.headed, args: launchArgs });
     } catch (err) {
       const msg = String(err?.message || err);
       const needsInstall =
@@ -732,7 +734,7 @@ export class ChromeBrowser {
       await ensureBrowsers({ browser: 'chromium', withDeps: true });
 
       // Retry
-      const pw = await loadPlaywright();
+      if (this.remoteEndpoint) throw err;
       const launchArgs = [
         '--disable-dev-shm-usage',
         '--disable-gpu',
@@ -767,6 +769,29 @@ export class ChromeBrowser {
       }
     });
     await first.addStyleTag({ content: `*{animation-duration:.001s!important;transition-duration:.001s!important}` }).catch(() => {});
+    await this._publishLiveView(first);
+  }
+
+  async _publishLiveView(page = this.page) {
+    if (!this.liveViewPath || !page || !this.context?.newCDPSession) return null;
+    const cdp = await this.context.newCDPSession(page);
+    const result = await cdp.send('Browserless.liveURL', {
+      interactable: this.liveViewInteractable,
+      resizable: false,
+      showBrowserInterface: true,
+      timeout: 30 * 60 * 1000,
+    });
+    const liveURL = result?.liveURL;
+    if (!liveURL || new URL(liveURL).protocol !== 'https:') {
+      throw new Error('The remote browser did not return a secure live-view URL.');
+    }
+    ensureDir(path.dirname(this.liveViewPath));
+    fs.writeFileSync(this.liveViewPath, JSON.stringify({
+      liveURL,
+      interactable: this.liveViewInteractable,
+      createdAt: new Date().toISOString(),
+    }), { mode: 0o600 });
+    return liveURL;
   }
 
   async navigate({ url, loaderAware = true, loaderSelectors, transientUrlRe }) {

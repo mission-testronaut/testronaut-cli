@@ -16,6 +16,20 @@ describe('ChromeBrowser.press_key', () => {
       .not.toThrow();
   });
 
+  it('publishes a secure managed live-view descriptor without logging it', async () => {
+    const file = `/tmp/testronaut-live-view-${process.pid}-${Date.now()}.json`;
+    const send = vi.fn().mockResolvedValue({ liveURL: 'https://browser.example/live/secret' });
+    const browser = new ChromeBrowser({ liveViewPath: file });
+    browser.context = { newCDPSession: vi.fn().mockResolvedValue({ send }) };
+
+    await expect(browser._publishLiveView({})).resolves.toBe('https://browser.example/live/secret');
+    expect(send).toHaveBeenCalledWith('Browserless.liveURL', expect.objectContaining({ interactable: false }));
+    expect(JSON.parse((await import('node:fs')).readFileSync(file, 'utf8'))).toMatchObject({
+      liveURL: 'https://browser.example/live/secret', interactable: false,
+    });
+    (await import('node:fs')).unlinkSync(file);
+  });
+
   it('presses a key on the active page', async () => {
     const browser = new ChromeBrowser();
     browser.page = { keyboard: { press: vi.fn().mockResolvedValue(undefined) } };
