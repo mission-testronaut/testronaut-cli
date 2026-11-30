@@ -171,6 +171,25 @@ TESTRONAUT_PROVIDER=gemini TESTRONAUT_MODEL=gemini-3.8-flash testronaut
 Run `testronaut init` again to change the configured model or provider. Other
 project settings and the existing `.env` file are preserved.
 
+### External browser lifecycle status
+
+Integrations that supervise a remote Playwright browser can request an atomic
+browser lifecycle descriptor:
+
+```bash
+TESTRONAUT_BROWSER_STATUS_PATH=/run/testronaut/browser-status.json testronaut
+```
+
+The file reports `connecting`, `available`, `closed`, or `unavailable`, plus a
+monotonic `revision`, timestamp, reason, and whether closure was expected.
+`Browser.disconnected` and browser-context closure produce immediate updates;
+while available, the descriptor is refreshed every two seconds. Override that
+interval with `TESTRONAUT_BROWSER_STATUS_HEARTBEAT_MS` (minimum 500 ms).
+
+The file is written atomically with mode `0600`. It contains no page URLs,
+survey data, or credentials. A live-view iframe disconnect is independent of
+this lifecycle channel and must not be treated as browser closure.
+
 ### Token-rate override
 
 `TESTRONAUT_TOKENS_PER_MIN` is an emergency/manual hard override. A positive

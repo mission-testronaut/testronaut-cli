@@ -67,6 +67,22 @@ describe('cli/testronaut.runMissions (with enforceTurnBudget)', () => {
     log.mockRestore();
   });
 
+  it('forwards the opt-in browser lifecycle status channel', async () => {
+    loadConfig.mockResolvedValue({ maxTurns: 20 });
+    enforceTurnBudget.mockReturnValue({ effectiveMax: 20, limits: {}, notes: [] });
+    process.env.TESTRONAUT_BROWSER_STATUS_PATH = '/tmp/browser-status.json';
+    process.env.TESTRONAUT_BROWSER_STATUS_HEARTBEAT_MS = '1500';
+    runAgent.mockResolvedValue([{ steps: [{ result: 'SUCCESS' }], status: 'passed' }]);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await runMissions({ mission: 'Check lifecycle' }, 'Lifecycle');
+
+    expect(runAgent.mock.calls[0][4]).toMatchObject({
+      browserStatusPath: '/tmp/browser-status.json', browserStatusHeartbeatMs: 1500,
+    });
+    log.mockRestore();
+  });
+
   it('uses project recovery policy unless the mission overrides it', async () => {
     loadConfig.mockResolvedValue({ maxTurns: 20, recovery: { permitted: ['reload'] } });
     enforceTurnBudget.mockReturnValue({ effectiveMax: 20, limits: {}, notes: [] });

@@ -78,6 +78,12 @@ export class ChromeBrowser {
     this.remoteEndpoint = options.remoteEndpoint;
     this.liveViewPath = options.liveViewPath;
     this.liveViewInteractable = options.liveViewInteractable === true;
+    this.browserStatusPath = options.browserStatusPath;
+    this.browserStatusHeartbeatMs = Math.max(500, Number(options.browserStatusHeartbeatMs) || 2000);
+    this._browserStatusRevision = 0;
+    this._browserStatusHeartbeat = null;
+    this._expectedBrowserClose = false;
+    this._unexpectedBrowserClosed = false;
     this.dialogRules = [];
     this.dialogEvents = [];
     this._dialogRuleSequence = 0;
@@ -706,9 +712,52 @@ export class ChromeBrowser {
     return inCI ? ['--no-sandbox', '--disable-setuid-sandbox'] : [];
   }
 
+  _publishBrowserStatus(status, details = {}) {
+    if (!this.browserStatusPath) return null;
+    const value = {
+      status,
+      revision: ++this._browserStatusRevision,
+      at: new Date().toISOString(),
+      ...details,
+    };
+    ensureDir(path.dirname(this.browserStatusPath));
+    const temporary = `${this.browserStatusPath}.${process.pid}.${value.revision}.tmp`;
+    fs.writeFileSync(temporary, JSON.stringify(value), { mode: 0o600 });
+    fs.renameSync(temporary, this.browserStatusPath);
+    return value;
+  }
+
+  _stopBrowserStatusHeartbeat() {
+    if (this._browserStatusHeartbeat) clearInterval(this._browserStatusHeartbeat);
+    this._browserStatusHeartbeat = null;
+  }
+
+  _installBrowserLifecycleListeners() {
+    if (!this.browserStatusPath || !this.browser || !this.context) return;
+    const closed = reason => {
+      this._stopBrowserStatusHeartbeat();
+      const expected = this._expectedBrowserClose === true;
+      if (!expected) this._unexpectedBrowserClosed = true;
+      this._publishBrowserStatus('closed', { reason, expected });
+    };
+    this.browser.on('disconnected', () => closed('browser_disconnected'));
+    this.context.on('close', () => closed('context_closed'));
+    this._publishBrowserStatus('available', { reason: 'browser_connected', expected: false });
+    this._browserStatusHeartbeat = setInterval(() => {
+      this._publishBrowserStatus('available', { reason: 'heartbeat', expected: false });
+    }, this.browserStatusHeartbeatMs);
+    this._browserStatusHeartbeat.unref?.();
+  }
+
 
   async start() {
-    assertHeadedDisplayAvailable({ headed: this.headed });
+    this._publishBrowserStatus('connecting', { reason: 'browser_starting', expected: false });
+    try {
+      assertHeadedDisplayAvailable({ headed: this.headed });
+    } catch (error) {
+      this._publishBrowserStatus('unavailable', { reason: 'browser_start_failed', expected: false });
+      throw error;
+    }
     const pw = await loadPlaywright();
     try {
       const launchArgs = [
@@ -727,23 +776,34 @@ export class ChromeBrowser {
         msg.includes('looks like Playwright') ||
         msg.includes('browserType.launch');
 
-      if (!needsInstall) throw err;
+      if (!needsInstall) {
+        this._publishBrowserStatus('unavailable', { reason: 'browser_start_failed', expected: false });
+        throw err;
+      }
 
       // Download the right browsers and retry once
       console.log('🧩 Playwright browsers missing or stale. Installing…');
       await ensureBrowsers({ browser: 'chromium', withDeps: true });
 
       // Retry
-      if (this.remoteEndpoint) throw err;
+      if (this.remoteEndpoint) {
+        this._publishBrowserStatus('unavailable', { reason: 'browser_start_failed', expected: false });
+        throw err;
+      }
       const launchArgs = [
         '--disable-dev-shm-usage',
         '--disable-gpu',
         ...this._chromiumLaunchArgsForCI(),
       ];
-      this.browser = await pw.chromium.launch({
-        headless: !this.headed,
-        args: launchArgs,
-      });
+      try {
+        this.browser = await pw.chromium.launch({
+          headless: !this.headed,
+          args: launchArgs,
+        });
+      } catch (retryError) {
+        this._publishBrowserStatus('unavailable', { reason: 'browser_start_failed', expected: false });
+        throw retryError;
+      }
       // return await pw.chromium.launch({ headless: true });
     }
 
@@ -754,9 +814,14 @@ export class ChromeBrowser {
       contextOptions.storageState = this.storageStatePath;
       this._debugLog('Restoring shared authentication state', { path: this.storageStatePath });
     }
-    this.context = await this.browser.newContext(contextOptions);
-    // this.context = await this.browser.newContext();
-    const first = await this.context.newPage();
+    let first;
+    try {
+      this.context = await this.browser.newContext(contextOptions);
+      first = await this.context.newPage();
+    } catch (error) {
+      this._publishBrowserStatus('unavailable', { reason: 'context_start_failed', expected: false });
+      throw error;
+    }
     const id = this._addAndFocus(first);
 
     // optional: keep registry in sync if pages are closed elsewhere
@@ -770,6 +835,7 @@ export class ChromeBrowser {
     });
     await first.addStyleTag({ content: `*{animation-duration:.001s!important;transition-duration:.001s!important}` }).catch(() => {});
     await this._publishLiveView(first);
+    this._installBrowserLifecycleListeners();
   }
 
   async _publishLiveView(page = this.page) {
@@ -1690,7 +1756,15 @@ export class ChromeBrowser {
         this._debugLog('Saved shared authentication state', { path: this.storageStatePath });
       }
     } finally {
-      await this.browser?.close();
+      if (!this._unexpectedBrowserClosed) this._expectedBrowserClose = true;
+      try {
+        await this.browser?.close();
+      } finally {
+        this._stopBrowserStatusHeartbeat();
+        if (this.browserStatusPath && !this._unexpectedBrowserClosed) {
+          this._publishBrowserStatus('closed', { reason: 'intentional_close', expected: true });
+        }
+      }
     }
   }
 }
