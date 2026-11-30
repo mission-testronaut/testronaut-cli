@@ -367,7 +367,12 @@ JavaScript dialogs:
       : '✅ Mission accomplished.\n');
     return missionResults;
   } finally {
-    await holdBrowserOpenForReview();
+    // A mission-level human question must be returned to the caller immediately.
+    // Holding the browser here would delay publication of the question until the
+    // review timeout expires.
+    if (!/HUMAN_INPUT_REQUIRED/i.test(result?.finalMessage || '')) {
+      await holdBrowserOpenForReview();
+    }
     await browser.close();
   }
 }
