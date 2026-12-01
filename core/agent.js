@@ -38,7 +38,7 @@ import { holdBrowserOpenForReview } from './externalControl.js';
  * @param {string} missionName
  * @param {number} [maxTurns=20] - upper bound for turnLoop per goal
  * @param {number} [retryLimit]
- * @param {{ domListLimit?: number|typeof Infinity, automaticDomLimit?: number, storageStatePath?: string, debug?: boolean, headed?: boolean, remoteEndpoint?: string, liveViewPath?: string, liveViewInteractable?: boolean, browserStatusPath?: string, browserStatusHeartbeatMs?: number, resourceGuard?: { enabled:boolean, hrefIncludes:string[], dataTypes:string[] }, humanInput?: { enabled:boolean, timeoutSeconds:number }, recovery?: { permitted?: string[] } }} [opts]
+ * @param {{ domListLimit?: number|typeof Infinity, automaticDomLimit?: number, storageStatePath?: string, debug?: boolean, headed?: boolean, remoteEndpoint?: string, liveViewPath?: string, liveViewInteractable?: boolean, browserStatusPath?: string, browserStatusHeartbeatMs?: number, resourceGuard?: { enabled:boolean, hrefIncludes:string[], dataTypes:string[] }, humanInput?: { enabled:boolean, timeoutSeconds:number }, pointer?: object, recovery?: { permitted?: string[] } }} [opts]
  * @returns {Promise<Array<{missionName:string, submissionType:string, submissionName:string|null, status:'passed'|'recovered'|'failed', steps:any[], startTime:number, endTime:number}>>}
  */
 export async function runAgent(goals, missionName, maxTurns = 20, retryLimit, opts = {}) {
@@ -53,6 +53,7 @@ export async function runAgent(goals, missionName, maxTurns = 20, retryLimit, op
     liveViewInteractable: opts.liveViewInteractable,
     browserStatusPath: opts.browserStatusPath,
     browserStatusHeartbeatMs: opts.browserStatusHeartbeatMs,
+    pointer: opts.pointer,
   });
   await browser.start();
   let result;

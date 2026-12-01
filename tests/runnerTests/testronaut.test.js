@@ -14,10 +14,11 @@ vi.mock('../../core/config.js', () => ({
   getAutomaticDomLimit: vi.fn(),
   getResourceGuardConfig: vi.fn(),
   getHumanInputConfig: vi.fn(),
+  getPointerConfig: vi.fn(),
 }));
 
 import { runAgent } from '../../core/agent.js';
-import { loadConfig, enforceTurnBudget, getRetryLimit, getDomListLimit, getAutomaticDomLimit, getResourceGuardConfig, getHumanInputConfig } from '../../core/config.js';
+import { loadConfig, enforceTurnBudget, getRetryLimit, getDomListLimit, getAutomaticDomLimit, getResourceGuardConfig, getHumanInputConfig, getPointerConfig } from '../../core/config.js';
 
 // Adjust the import path if your file lives elsewhere
 import { runMissions, launchProtocol, __test__ as testronautInternals } from '../../runner/testronaut.js';
@@ -33,6 +34,7 @@ describe('cli/testronaut.runMissions (with enforceTurnBudget)', () => {
     getAutomaticDomLimit.mockReturnValue({ value: 15000, source: 'default', clamped: false });
     getResourceGuardConfig.mockReturnValue({ enabled: true, hrefIncludes: ['/document/'], dataTypes: ['document'] });
     getHumanInputConfig.mockReturnValue({ enabled: true, timeoutSeconds: 60, source: { enabled: 'default', timeout: 'default' }, clamped: false });
+    getPointerConfig.mockReturnValue({ movement: 'direct', requirement: 'preferred', source: 'default' });
   });
 
   it('passes effectiveMax to runAgent and logs any notes', async () => {
