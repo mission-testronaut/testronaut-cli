@@ -9,7 +9,13 @@ describe('model helpers', () => {
       'gpt-6.1-terra',
       'gpt-6-luna',
     ]));
-    expect(openAIModels()).not.toContain('gpt-5.6');
+    expect(openAIModels()).toEqual(expect.arrayContaining([
+      'gpt-5.6',
+      'gpt-5.4-mini',
+      'gpt-4.1',
+      'gpt-4o',
+      'o3',
+    ]));
     expect(geminiModels()).toEqual(expect.arrayContaining([
       'gemini-4-carbon',
       'gemini-4-hydrogen',
@@ -19,7 +25,13 @@ describe('model helpers', () => {
     ]));
     expect(geminiModels()).not.toContain('gemini-3.1-pro-preview');
     expect(geminiModels()).not.toContain('gemini-2.5-flash');
+    expect(geminiModels()).toContain('gemini-2.5-flash-lite');
     expect(anthropicModels()).toContain('claude-sonnet-5-5');
+    expect(anthropicModels()).toEqual(expect.arrayContaining([
+      'claude-opus-5',
+      'claude-sonnet-4-6',
+      'claude-haiku-4-5',
+    ]));
   });
 
   it('recognizes known models by provider', () => {

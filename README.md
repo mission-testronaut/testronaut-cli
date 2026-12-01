@@ -213,9 +213,9 @@ Current supported providers:
 
 | Provider | Example Models |
 |-----------|----------------|
-| **OpenAI** | gpt-6.2-astra, gpt-6.2-sol, gpt-6.1-terra, gpt-6-luna |
-| **Google Gemini** | Gemini 4 Carbon, Neon, Hydrogen, and Argon; stable Gemini 3 Flash models |
-| **Anthropic Claude** | claude-fable-5-2, claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5 |
+| **OpenAI** | GPT-6 frontier models plus active legacy GPT-5, GPT-4.1, GPT-4o, and o3 models |
+| **Google Gemini** | Gemini 4, stable Gemini 3 Flash models, and active Gemini 2.5 Flash-Lite |
+| **Anthropic Claude** | Claude 5.5 frontier models plus active Claude 5 and Claude 4.x models |
 
 The canonical Claude provider ID is `anthropic`; `claude` is also accepted as a CLI alias.
 

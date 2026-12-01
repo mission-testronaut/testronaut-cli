@@ -2,8 +2,8 @@ export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
 
 /**
  * Generally available Gemini models suited to text, multimodal, and tool-using
- * agent workflows. Preview, Live, media-generation, deprecated, and
- * access-limited legacy models are intentionally excluded.
+ * agent workflows. Active legacy models are retained; preview, Live,
+ * media-generation, deprecated, and retired models are excluded.
  */
 export const GEMINI_MODELS = [
   { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', description: 'strongest reasoning for complex agentic work' },
@@ -14,4 +14,5 @@ export const GEMINI_MODELS = [
   { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash', description: 'stable, token-efficient agentic model' },
   { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', description: 'cost-efficient, high-throughput workloads' },
   { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite', description: 'lightweight stable model' },
+  { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite', description: 'access-limited earlier lightweight model', legacy: true },
 ];
