@@ -254,6 +254,27 @@ export function getHumanInputConfig(cfg, fallback = { enabled: true, timeoutSeco
   };
 }
 
+/** Resolve pointer movement policy. Headed runs prefer the paid humanized service by default. */
+export function getPointerConfig(cfg, { headed = false } = {}) {
+  const envMovement = String(process.env.TESTRONAUT_POINTER_MOVEMENT || '').trim().toLowerCase();
+  const cfgMovement = String(cfg?.pointer?.movement || '').trim().toLowerCase();
+  const requested = envMovement || cfgMovement;
+  const movement = requested === 'humanized' || requested === 'direct'
+    ? requested
+    : headed ? 'humanized' : 'direct';
+
+  const envRequirement = String(process.env.TESTRONAUT_POINTER_REQUIREMENT || '').trim().toLowerCase();
+  const cfgRequirement = String(cfg?.pointer?.requirement || '').trim().toLowerCase();
+  const requestedRequirement = envRequirement || cfgRequirement;
+  const requirement = requestedRequirement === 'required' ? 'required' : 'preferred';
+
+  return {
+    movement,
+    requirement,
+    source: envMovement ? 'env' : cfgMovement ? 'config' : headed ? 'headed-default' : 'default',
+  };
+}
+
 /**
  * Baseline limits for mission runs. Adjust here for global defaults.
  *

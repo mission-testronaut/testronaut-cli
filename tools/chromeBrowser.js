@@ -27,6 +27,7 @@ import { requestHumanInput } from './humanInput.js';
 import { getMfaCode } from './mfaCode.js';
 import { getEmailCode } from './emailCode.js';
 import { getEmailLink, openEmailLink } from './emailLink.js';
+import { HumanizedPointerUnavailableError, requestHumanizedTrajectory } from './humanizedPointer.js';
 
 const FILES_DIR = path.join('missions', 'files');
 const REPORTS_DIR = process.env.TESTRONAUT_OUTPUT_DIR || path.join('missions', 'mission_reports');
@@ -73,6 +74,10 @@ export class ChromeBrowser {
     this.domListLimit = options.domListLimit;
     this.debugEnabled = !!options.debug;
     this.headed = !!options.headed;
+    this.pointer = options.pointer || { movement: 'direct', requirement: 'preferred' };
+    this._cursorPosition = null;
+    this._humanizedPointerWarningShown = false;
+    this._humanizedPointerUnavailable = false;
     this._domLimitLogged = false;
     this.storageStatePath = options.storageStatePath;
     this.remoteEndpoint = options.remoteEndpoint;
@@ -109,6 +114,47 @@ export class ChromeBrowser {
   _debugLog(...args) {
     if (this.debugEnabled) {
       console.log('[debug]', ...args);
+    }
+  }
+
+  async _humanizedClick(locator) {
+    if (this.pointer?.movement !== 'humanized') return false;
+    if (this._humanizedPointerUnavailable && this.pointer?.requirement !== 'required') return false;
+    try {
+      const box = await locator.boundingBox();
+      if (!box) throw new Error('Target has no visible bounding box');
+      const viewport = this.page.viewportSize() || await this.page.evaluate(() => ({
+        width: window.innerWidth,
+        height: window.innerHeight,
+      }));
+      const start = this._cursorPosition || { x: viewport.width / 2, y: viewport.height / 2 };
+      const trajectory = await requestHumanizedTrajectory({
+        start,
+        target: box,
+        seed: `${process.env.TESTRONAUT_RUN_ID || 'mission'}:${Date.now()}:${box.x}:${box.y}`,
+        apiBase: this.pointer.apiBase,
+        sessionToken: this.pointer.sessionToken,
+      });
+      let previousTime = 0;
+      for (const point of trajectory.points) {
+        const delay = Math.max(0, Math.min(50, point.t - previousTime));
+        if (delay) await this.page.waitForTimeout(delay);
+        await this.page.mouse.move(point.x, point.y);
+        previousTime = point.t;
+      }
+      await this.page.mouse.down();
+      await this.page.waitForTimeout(35 + Math.floor(Math.random() * 45));
+      await this.page.mouse.up();
+      this._cursorPosition = { x: trajectory.endpoint.x, y: trajectory.endpoint.y };
+      return true;
+    } catch (error) {
+      if (this.pointer?.requirement === 'required') throw error;
+      if (error instanceof HumanizedPointerUnavailableError) this._humanizedPointerUnavailable = true;
+      if (!this._humanizedPointerWarningShown) {
+        console.warn(`⚠️ ${error?.message || error}; using direct pointer movement.`);
+        this._humanizedPointerWarningShown = true;
+      }
+      return false;
     }
   }
 
@@ -1080,9 +1126,13 @@ export class ChromeBrowser {
       }
       throw new Error('No clickable locator became ready');
     }
-    // do the click (standard → hover+click → JS click)
-    try { await chosen.click({ timeout: 3000 }); }
-    catch {
+    // do the click (humanized policy → standard → hover+click → JS click)
+    try {
+      const humanized = await this._humanizedClick(chosen);
+      if (!humanized) await chosen.click({ timeout: 3000 });
+    }
+    catch (error) {
+      if (this.pointer?.movement === 'humanized' && this.pointer?.requirement === 'required') throw error;
       try { await chosen.hover({ timeout: 1200 }).catch(()=>{}); await chosen.click({ timeout: 3000 }); }
       catch { await chosen.evaluate(el => el.click()); }
     }

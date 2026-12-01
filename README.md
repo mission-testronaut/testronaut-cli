@@ -14,6 +14,23 @@ npx testronaut checkout.mission.js --head
 human input in the terminal; use `--no-human-input` when an unattended run must
 never prompt.
 
+In head mode, Testronaut prefers premium humanized pointer movement: click paths
+curve naturally and land within the target instead of its exact center. If the
+service or entitlement is unavailable, the run falls back to direct Playwright
+clicks. To require the capability instead, add this to `testronaut-config.json`:
+
+```json
+{
+  "pointer": {
+    "movement": "humanized",
+    "requirement": "required"
+  }
+}
+```
+
+Use `"movement": "direct"` to disable it in head mode. The equivalent environment
+variables are `TESTRONAUT_POINTER_MOVEMENT` and `TESTRONAUT_POINTER_REQUIREMENT`.
+
 Head mode requires a graphical desktop session. On Linux, `DISPLAY` or
 `WAYLAND_DISPLAY` must be available. A remote shell or CI runner normally has no
 visible desktop; run the command in a local desktop terminal or use display

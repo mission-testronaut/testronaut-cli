@@ -29,7 +29,7 @@ import 'dotenv/config';
 import fs from 'fs';
 import path from 'path';
 import { redactPasswordInText } from '../core/redaction.js';
-import { loadConfig, enforceTurnBudget, getRetryLimit, getDomListLimit, getAutomaticDomLimit, getResourceGuardConfig, getHumanInputConfig } from '../core/config.js';
+import { loadConfig, enforceTurnBudget, getRetryLimit, getDomListLimit, getAutomaticDomLimit, getResourceGuardConfig, getHumanInputConfig, getPointerConfig } from '../core/config.js';
 import { normalizeTags } from '../core/tags.js';
 import { launchProtocol, unwrapLaunchProtocol } from '../core/launchProtocol.js';
 import { humanActionMetadata } from '../core/humanAction.js';
@@ -71,6 +71,7 @@ export async function runMissions({ preMission, mission, postMission, tags = [],
   const recoveryPolicy = recovery ?? cfg?.recovery;
   const debugEnabled = isDebugEnabled();
   const headed = isHeadedEnabled();
+  const pointer = getPointerConfig(cfg, { headed });
   const missionTags = normalizeTags([
     ...normalizeTags(tags),
     ...normalizeTags(cfg?.addTags),
@@ -96,6 +97,9 @@ export async function runMissions({ preMission, mission, postMission, tags = [],
   }
   if (headed) {
     console.log('👀 Head mode enabled: the browser will stay visible while the agent works.');
+  }
+  if (pointer.movement === 'humanized') {
+    console.log(`🖱️ Humanized pointer movement ${pointer.requirement === 'required' ? 'required' : 'preferred'} for this run.`);
   }
   if (debugEnabled) {
     const cfgDomRaw = cfg?.dom?.listItemLimit ?? cfg?.dom?.listLimit ?? cfg?.domListLimit;
@@ -248,6 +252,13 @@ export async function runMissions({ preMission, mission, postMission, tags = [],
       } : {}),
       resourceGuard,
       humanInput,
+      ...(pointer.movement === 'humanized' ? {
+        pointer: {
+          ...pointer,
+          apiBase: process.env.TESTRONAUT_API_BASE_EFFECTIVE || process.env.TESTRONAUT_API_BASE,
+          sessionToken: process.env.TESTRONAUT_SESSION_TOKEN || cfg?.sessionToken,
+        },
+      } : {}),
       recovery: recoveryPolicy,
     }
   );
