@@ -27,6 +27,7 @@
 
 import { OPENAI_MODELS } from '../llm/openAI/models.js';
 import { ANTHROPIC_MODELS } from '../llm/anthropic/models.js';
+import { GEMINI_MODELS } from '../llm/gemini/models.js';
 
 /**
  * Ensures backward compatibility for older configs where
@@ -115,16 +116,7 @@ export function openAIModels() {
  * @returns {string[]} Array of Gemini model names
  */
 export function geminiModels() {
-  return [
-    'gemini-3.8-flash',       // latest stable agentic model
-    'gemini-3.7-flash',       // previous stable agentic model
-    'gemini-3.6-flash',       // stable, token-efficient
-    'gemini-3.5-flash-lite',  // lightweight / high throughput
-    'gemini-3.1-pro-preview', // highest-quality preview
-    'gemini-2.5-pro',         // legacy reasoning model
-    'gemini-2.5-flash',       // legacy fast model
-    'gemini-2.5-flash-lite',  // legacy lightweight model
-  ];
+  return GEMINI_MODELS.map(({ id }) => id);
 }
 
 export function anthropicModels() {

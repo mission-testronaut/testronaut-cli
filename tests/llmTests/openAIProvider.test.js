@@ -78,21 +78,22 @@ describe('OpenAIProvider', () => {
     });
   });
 
-  it.each(['gpt-5.6', 'gpt-5.6-terra', 'gpt-5.6-luna'])(
-    'disables reasoning for %s function tools on Chat Completions',
+  it.each(['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'])(
+    'sends %s function tools without a legacy reasoning override',
     async (model) => {
       const prov = new OpenAIProvider({ apiKey: 'sk-abc' });
       const tools = [{ type: 'function', function: { name: 'doThing', parameters: { type: 'object' } } }];
 
       await prov.chat({ model, messages: [{ role: 'user', content: 'go' }], tools });
 
-      expect(shared.lastCreateArgs).toMatchObject({ model, tools, reasoning_effort: 'none' });
+      expect(shared.lastCreateArgs).toMatchObject({ model, tools });
+      expect(shared.lastCreateArgs).not.toHaveProperty('reasoning_effort');
     }
   );
 
-  it('does not add a reasoning override to GPT-5.6 requests without tools', async () => {
+  it('does not add a reasoning override to GPT-6.2 requests without tools', async () => {
     const prov = new OpenAIProvider({ apiKey: 'sk-abc' });
-    await prov.chat({ model: 'gpt-5.6', messages: [] });
+    await prov.chat({ model: 'gpt-6.2-astra', messages: [] });
     expect(shared.lastCreateArgs).not.toHaveProperty('reasoning_effort');
   });
 
