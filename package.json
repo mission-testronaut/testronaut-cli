@@ -1,6 +1,6 @@
 {
   "name": "testronaut",
-  "version": "2.2.3",
+  "version": "2.3.0",
   "main": "./runner/testronaut.js",
   "bin": {
     "testronaut": "bin/cli.js"
