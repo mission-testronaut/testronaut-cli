@@ -165,7 +165,7 @@ Choose your preferred LLM at init or via environment variables.
 testronaut init
 
 # Or override anytime
-TESTRONAUT_PROVIDER=gemini TESTRONAUT_MODEL=gemini-3.8-flash testronaut
+TESTRONAUT_PROVIDER=gemini TESTRONAUT_MODEL=gemini-4-hydrogen testronaut
 ```
 
 Run `testronaut init` again to change the configured model or provider. Other
@@ -213,9 +213,9 @@ Current supported providers:
 
 | Provider | Example Models |
 |-----------|----------------|
-| **OpenAI** | gpt-5.6, gpt-5.6-terra, gpt-5.6-luna, gpt-5.5, and legacy GPT/o-series models |
-| **Google Gemini** | gemini-3.8-flash, gemini-3.7-flash, gemini-3.6-flash, gemini-3.5-flash-lite, gemini-3.1-pro-preview, Gemini 2.5 legacy models |
-| **Anthropic Claude** | claude-sonnet-5, claude-opus-5, claude-haiku-4-5 |
+| **OpenAI** | GPT-6 frontier models plus active legacy GPT-5, GPT-4.1, GPT-4o, and o3 models |
+| **Google Gemini** | Gemini 4, stable Gemini 3 Flash models, and active Gemini 2.5 Flash-Lite |
+| **Anthropic Claude** | Claude 5.5 frontier models plus active Claude 5 and Claude 4.x models |
 
 The canonical Claude provider ID is `anthropic`; `claude` is also accepted as a CLI alias.
 
@@ -613,17 +613,17 @@ completed turn to choose the model for the next turn. Start in shadow mode to
 record eligibility without changing models:
 
 ```bash
-TESTRONAUT_JEV_ROUTING=shadow TESTRONAUT_JEV_FAST_MODEL=gpt-5.6-luna testronaut
+TESTRONAUT_JEV_ROUTING=shadow TESTRONAUT_JEV_FAST_MODEL=gpt-6-luna testronaut
 ```
 
 After reviewing the recommendations, enable one-turn live routing:
 
 ```bash
-TESTRONAUT_JEV_ROUTING=live TESTRONAUT_JEV_FAST_MODEL=gpt-5.6-luna testronaut
+TESTRONAUT_JEV_ROUTING=live TESTRONAUT_JEV_FAST_MODEL=gpt-6-luna testronaut
 ```
 
-The family-local defaults are `gpt-5.6-luna` for OpenAI,
-`gemini-3.5-flash-lite` for Gemini, and `claude-haiku-4-5` for Anthropic. An
+The family-local defaults are `gpt-6-luna` for OpenAI,
+`gemini-3.5-flash-lite` for Gemini, and `claude-haiku-5-5` for Anthropic. An
 explicit `TESTRONAUT_JEV_FAST_MODEL` must still belong to the active provider
 family. Routing uses Jev's selected `fast_model` probability with a default
 threshold of 40%; change it with `TESTRONAUT_JEV_ROUTING_THRESHOLD`.

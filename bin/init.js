@@ -38,6 +38,7 @@ import {
 } from './initHelpers.js';
 import { DEFAULT_OPENAI_MODEL, OPENAI_MODELS } from '../llm/openAI/models.js';
 import { ANTHROPIC_MODELS, DEFAULT_ANTHROPIC_MODEL } from '../llm/anthropic/models.js';
+import { DEFAULT_GEMINI_MODEL, GEMINI_MODELS } from '../llm/gemini/models.js';
 import { defaultRateLimitConfig } from '../tools/rateLimitDefaults.js';
 
 const PROVIDERS = [
@@ -61,17 +62,17 @@ async function selectModel(provider, currentModel) {
   if (provider === 'openai') {
     const currentModels = OPENAI_MODELS.filter(model => !model.legacy);
     const legacyModels = OPENAI_MODELS.filter(model => model.legacy);
-    const choices = [
-      ...currentModels.map(model => ({
+    const choices = currentModels.map(model => ({
         title: `${model.label} (${model.description})`,
         value: model.id,
-      })),
-      { title: '── Legacy models ──', disabled: true },
+      }));
+    if (legacyModels.length) choices.push(
+      { title: '── Legacy — still active ──', disabled: true },
       ...legacyModels.map(model => ({
         title: `${model.label} (${model.description})`,
         value: model.id,
       })),
-    ];
+    );
     const selectedIndex = choices.findIndex(choice => choice.value === currentModel);
     const defaultIndex = choices.findIndex(choice => choice.value === DEFAULT_OPENAI_MODEL);
     const { openaiModel } = await prompts({
@@ -82,9 +83,9 @@ async function selectModel(provider, currentModel) {
       initial: selectedIndex >= 0 ? selectedIndex : defaultIndex,
     });
 
-    if (openaiModel?.startsWith('gpt-5')) {
+    if (openaiModel?.startsWith('gpt-')) {
       console.log(`
-ℹ️  GPT-5 availability and rate limits depend on your OpenAI account and project.
+ℹ️  Model availability and rate limits depend on your OpenAI account and project.
 `);
     }
     return openaiModel;
@@ -92,35 +93,49 @@ async function selectModel(provider, currentModel) {
 
   if (provider === 'gemini') {
     const models = geminiModels();
+    const currentModels = GEMINI_MODELS.filter(model => !model.legacy);
+    const legacyModels = GEMINI_MODELS.filter(model => model.legacy);
+    const choices = [
+      ...currentModels.map(model => ({
+        title: `${model.label} (${model.description})`,
+        value: model.id,
+      })),
+      { title: '── Legacy — still active ──', disabled: true },
+      ...legacyModels.map(model => ({
+        title: `${model.label} (${model.description})`,
+        value: model.id,
+      })),
+    ];
     const { geminiModel } = await prompts({
       type: 'select',
       name: 'geminiModel',
       message: 'Select a Google Gemini model:',
-      choices: [
-        { title: 'Gemini 3.8 Flash (latest stable, recommended)', value: 'gemini-3.8-flash' },
-        { title: 'Gemini 3.7 Flash (previous stable)', value: 'gemini-3.7-flash' },
-        { title: 'Gemini 3.6 Flash (stable, token-efficient)', value: 'gemini-3.6-flash' },
-        { title: 'Gemini 3.5 Flash-Lite (fastest, cost-efficient)', value: 'gemini-3.5-flash-lite' },
-        { title: 'Gemini 3.1 Pro Preview (complex reasoning)', value: 'gemini-3.1-pro-preview' },
-        { title: 'Gemini 2.5 Pro (legacy)', value: 'gemini-2.5-pro' },
-        { title: 'Gemini 2.5 Flash (legacy)', value: 'gemini-2.5-flash' },
-        { title: 'Gemini 2.5 Flash-Lite (legacy)', value: 'gemini-2.5-flash-lite' },
-      ],
-      initial: pickInitialIndex(models, currentModel, 'gemini-3.8-flash'),
+      choices,
+      initial: pickInitialIndex(models, currentModel, DEFAULT_GEMINI_MODEL),
     });
     return geminiModel;
   }
 
   if (provider === 'anthropic') {
     const models = anthropicModels();
+    const currentModels = ANTHROPIC_MODELS.filter(model => !model.legacy);
+    const legacyModels = ANTHROPIC_MODELS.filter(model => model.legacy);
+    const choices = [
+      ...currentModels.map(model => ({
+        title: `${model.label} (${model.description})`,
+        value: model.id,
+      })),
+      { title: '── Legacy — still active ──', disabled: true },
+      ...legacyModels.map(model => ({
+        title: `${model.label} (${model.description})`,
+        value: model.id,
+      })),
+    ];
     const { anthropicModel } = await prompts({
       type: 'select',
       name: 'anthropicModel',
       message: 'Select an Anthropic Claude model:',
-      choices: ANTHROPIC_MODELS.map(model => ({
-        title: `${model.label} (${model.description})`,
-        value: model.id,
-      })),
+      choices,
       initial: pickInitialIndex(models, currentModel, DEFAULT_ANTHROPIC_MODEL),
     });
     return anthropicModel;
