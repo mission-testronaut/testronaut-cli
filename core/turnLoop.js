@@ -171,7 +171,6 @@ const FIRE_AND_FORGET_TOOLS = new Set([
   'click_and_follow_popup',
   'switch_to_page',
   'close_current_page',
-  'request_human_input',
   'set_ground_control_state',
   'record_mission_telemetry',
   'record_recovery',

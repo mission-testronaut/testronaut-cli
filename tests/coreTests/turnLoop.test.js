@@ -133,6 +133,20 @@ function baseMessages() {
 describe('turnLoop', () => {
   let browser;
 
+  it('passes a human selection to the next reasoning turn', async () => {
+    const answer = { ok: true, humanInputProvided: true, codeType: 'choice', value: '10' };
+    shared.chromeToolSpies.request_human_input.mockResolvedValueOnce(answer);
+    shared.chatMock.mockResolvedValueOnce({ message: { role: 'assistant', tool_calls: [
+      { id: 'rating', function: { name: 'request_human_input', arguments: '{"prompt":"Rate the cashier","codeType":"choice"}' } },
+    ] } }).mockImplementationOnce(async ({ messages }) => {
+      const response = messages.find(message => message.role === 'tool' && message.tool_call_id === 'rating');
+      expect(JSON.parse(response.content)).toMatchObject(answer);
+      return { message: { role: 'assistant', content: 'FINAL SUCCESS: Rating received.' } };
+    });
+    await turnLoop(browser, baseMessages(), 2);
+    expect(shared.chatMock).toHaveBeenCalledTimes(2);
+  });
+
   it('discards remaining actions planned before a human changed the browser', async () => {
     shared.chatMock.mockResolvedValueOnce({ message: { role: 'assistant', tool_calls: [
       { id: 'human', function: { name: 'request_human_input', arguments: '{"prompt":"Continue"}' } },
