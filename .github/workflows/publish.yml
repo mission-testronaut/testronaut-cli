@@ -80,6 +80,10 @@ jobs:
         if: steps.release.outputs.should_publish == 'true'
         run: npm ci
 
+      - name: Install Chromium for dropdown regression tests
+        if: steps.release.outputs.should_publish == 'true'
+        run: npx playwright install --with-deps chromium
+
       - name: Run automated test suite
         if: steps.release.outputs.should_publish == 'true'
         run: npm test
