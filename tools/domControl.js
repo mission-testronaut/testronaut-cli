@@ -39,6 +39,7 @@ export const removeNonContentTags = async ($) => {
     const allowedAttrs = [
       'href', 'src', 'type', 'alt', 'title',
       'placeholder', 'name', 'id', 'class', 'value',
+      'checked', 'selected', 'required', 'for', 'data-testronaut-checked',
       'data-testid', 'disabled', 'role', 'data-state',
       'data-testronaut-frame', 'data-testronaut-frame-status',
       // keep key data-* attributes that help identify rows/items without bloating too much
