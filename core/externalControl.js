@@ -11,13 +11,15 @@ async function writeState(path, value) {
   await rename(temporary, path);
 }
 
-export async function waitForExternalControl(path = process.env.TESTRONAUT_CONTROL_PATH, { intervalMs = 200 } = {}) {
+export async function waitForExternalControl(path = process.env.TESTRONAUT_CONTROL_PATH, { intervalMs = 200, signal } = {}) {
   if (!path) return { resumed: false };
   const requested = await readState(path);
-  if (requested?.state !== 'pause_requested') return { resumed: false };
+  if (requested?.state === 'cancelled') throw new Error('Browser control session was cancelled.');
+  if (!['pause_requested', 'paused'].includes(requested?.state)) return { resumed: false };
 
-  await writeState(path, { ...requested, state: 'paused', pausedAt: new Date().toISOString() });
+  if (requested.state === 'pause_requested') await writeState(path, { ...requested, state: 'paused', pausedAt: new Date().toISOString() });
   while (true) {
+    if (signal?.aborted) return { resumed: false };
     await new Promise(resolve => setTimeout(resolve, intervalMs));
     const current = await readState(path);
     if (current?.state === 'cancelled') throw new Error('Browser control session was cancelled.');

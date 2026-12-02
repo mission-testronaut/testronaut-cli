@@ -57,6 +57,7 @@ describe('core/agent.runAgent', () => {
     // Browser lifecycle
     expect(startSpy).toHaveBeenCalledTimes(1);
     expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(holdBrowserOpenForReview).toHaveBeenCalledTimes(1);
 
     // turnLoop called once per goal and receives maxTurns
     expect(turnLoop).toHaveBeenCalledTimes(2);
@@ -85,6 +86,7 @@ describe('core/agent.runAgent', () => {
     expect(turnLoop).toHaveBeenCalledTimes(1);
     expect(res).toHaveLength(1);
     expect(res[0].status).toBe('failed');
+    expect(holdBrowserOpenForReview).not.toHaveBeenCalled();
   });
 
   it('returns a mission-level human question without waiting for browser review', async () => {
