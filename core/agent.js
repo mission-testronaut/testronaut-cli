@@ -57,9 +57,9 @@ export async function runAgent(goals, missionName, maxTurns = 20, retryLimit, op
   });
   await browser.start();
   let result;
+  const missionResults = [];
 
   try {
-    const missionResults = [];
     const tmpDir = path.resolve(process.cwd(), 'missions/tmp');
     fs.mkdirSync(tmpDir, { recursive: true });
 
@@ -158,6 +158,7 @@ You are an autonomous web agent piloting a browser for end-to-end testing.
 
 Core behavior:
 - Use function calls to complete the user's goal.
+- Use select_option for native HTML dropdowns with an exact visible label or value. Select dependent parent fields first, then inspect the child options and verify their selected values.
 - If you are unsure of selectors for inputs or buttons, call 'get_dom' to retrieve page HTML,
   analyze it, then choose selectors based on labels, names, types, and placeholder values.
 - If you want to click a button labeled "Sign out", prefer:
@@ -171,8 +172,9 @@ either "SUCCESS:" or "FAILURE:" followed by a short explanation.
 
 Human handoff:
 - Never solve, bypass, or weaken CAPTCHA, bot detection, access controls, authentication, or eligibility checks.
-- If progress requires a human to complete a challenge or sign in, stop safely and respond exactly with
-  "HUMAN_ACTION_REQUIRED[category]: reason".
+- If progress requires a human to complete a challenge or sign in, ${process.env.TESTRONAUT_HUMAN_INPUT_TRANSPORT === 'ipc' && opts.humanInput?.enabled !== false
+  ? 'use request_human_input with codeType "browser_handoff" and the host mission\'s handoff prompt. The human performs the step; after they return, re-inspect the page. If live handoff is unavailable or times out, respond exactly with "HUMAN_ACTION_REQUIRED[category]: reason".'
+  : 'stop safely and respond exactly with "HUMAN_ACTION_REQUIRED[category]: reason".'}
 - Allowed categories are bot_check, captcha, authentication, verification, eligibility, and other.
 - Do not label an expired offer, invalid receipt, or ordinary application failure as human action required.
 
@@ -338,6 +340,7 @@ JavaScript dialogs:
         submissionType: goal.submissionType || goal.label,
         submissionName: goal.submissionName || null,
         status: humanAction ? 'human_action_required' : succeeded ? (recoveries.length ? 'recovered' : 'passed') : 'failed',
+        finalMessage: result?.finalMessage || '',
         verification: humanAction ? 'human_action_required' : succeeded
           ? (result?.completedBy === 'jev_gate' ? 'verified' : result?.evidenceRecorded ? 'evidence_recorded' : 'limited_evidence')
           : 'failed',
@@ -373,7 +376,7 @@ JavaScript dialogs:
     // A mission-level human question must be returned to the caller immediately.
     // Holding the browser here would delay publication of the question until the
     // review timeout expires.
-    if (!/HUMAN_INPUT_REQUIRED/i.test(result?.finalMessage || '')) {
+    if (missionResults.length > 0 && missionResults.every(mission => ['passed', 'recovered'].includes(mission.status)) && !/HUMAN_INPUT_REQUIRED/i.test(result?.finalMessage || '')) {
       await holdBrowserOpenForReview();
     }
     await browser.close();

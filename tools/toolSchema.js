@@ -15,6 +15,22 @@ const toolsSchema = [
   {
     type: 'function',
     function: {
+      name: 'select_option',
+      description: 'Select a native HTML select dropdown option by exact visible label or value and verify the resulting selection. For dependent dropdowns select parents first, then inspect the populated child options. Use click/keyboard tools for custom ARIA listboxes.',
+      parameters: {
+        type: 'object',
+        properties: {
+          selector: { type: 'string' }, label: { type: 'string' }, value: { type: 'string' },
+          frame: { type: 'string', description: 'Optional iframe selector.' },
+          timeoutMs: { type: 'number', description: 'Wait for matching options, up to 30000ms.' },
+        },
+        required: ['selector'], additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'navigate',
       description: 'Navigate to a URL',
       parameters: {
@@ -488,7 +504,7 @@ const toolsSchema = [
     function: {
       name: 'request_human_input',
       description:
-        'Pause for a human to enter a short verification code such as TOTP, SMS, or email confirmation. Use only when the page requires a code the agent cannot obtain itself.',
+        'Pause for a human to enter a short verification code, choose a numbered option, or complete a browser handoff. Never solve human-verification challenges yourself. Browser takeover remains available while waiting.',
       parameters: {
         type: 'object',
         properties: {
@@ -498,7 +514,7 @@ const toolsSchema = [
           },
           codeType: {
             type: 'string',
-            enum: ['totp', 'sms', 'email', 'verification_code', 'other_code'],
+            enum: ['totp', 'sms', 'email', 'verification_code', 'other_code', 'choice', 'browser_handoff'],
             default: 'verification_code'
           },
           maxLength: {

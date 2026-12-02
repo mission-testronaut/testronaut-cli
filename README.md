@@ -14,6 +14,28 @@ npx testronaut checkout.mission.js --head
 human input in the terminal; use `--no-human-input` when an unattended run must
 never prompt.
 
+Native HTML dropdowns use the `select_option` tool with `selector` and exactly
+one of `label` (visible text) or `value`. An optional `frame` scopes the selector
+to an iframe. The tool waits for matching options, dispatches normal input/change
+events, and verifies the selected value. Select dependent parents first, then
+inspect and select the child dropdown.
+
+Embedded runners can set `TESTRONAUT_HUMAN_INPUT_TRANSPORT=ipc` when launching
+Node with an IPC channel. The input tool sends `testronaut:human_input_request`
+with `requestId`, `prompt`, `codeType`, and `timeoutMs`; the host replies with
+`testronaut:human_input_response`, the same `requestId`, and `value` (or `error`).
+The tool sends `testronaut:human_input_closed` with `accepted` after validating
+the answer or closing the request. Hosts must ignore log text when deciding
+whether input is currently awaited. Browser takeover acknowledgments remain
+active during input waits. `codeType: "browser_handoff"` lets the host distinguish
+a human browser step from a numbered opinion question.
+
+`TESTRONAUT_CONTEXT_PATH` optionally points to a host-maintained JSON file of
+updated mission data. Changes are read before the next reasoning turn; replace
+the file atomically and restrict access when storing personal information.
+Successful missions can remain open for browser review; failed missions and
+human handoffs return immediately so hosts can publish their current state.
+
 In head mode, Testronaut prefers premium humanized pointer movement: click paths
 curve naturally and land within the target instead of its exact center. If the
 service or entitlement is unavailable, the run falls back to direct Playwright

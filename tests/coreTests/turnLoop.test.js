@@ -1,5 +1,8 @@
 // tests/turnLoopTests/turnLoop.test.js
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 // ─────────────────────────────────────────────
 // Hoisted shared state (visible to mock factories)
@@ -13,6 +16,7 @@ const { shared } = vi.hoisted(() => {
       // Browser tool spies available to the chromeBrowser mock
       chromeToolSpies: {
         fill: vi.fn(async () => 'filled'),
+        request_human_input: vi.fn(async () => ({ value: '1', browserControlReturned: true })),
         click_text: vi.fn(async () => JSON.stringify({ ok: true, clicked: 'Hello' })),
         get_dom: vi.fn(async () => '<html>dom</html>'),
         screenshot: vi.fn(async () =>
@@ -128,6 +132,40 @@ function baseMessages() {
 
 describe('turnLoop', () => {
   let browser;
+
+  it('discards remaining actions planned before a human changed the browser', async () => {
+    shared.chatMock.mockResolvedValueOnce({ message: { role: 'assistant', tool_calls: [
+      { id: 'human', function: { name: 'request_human_input', arguments: '{"prompt":"Continue"}' } },
+      { id: 'stale', function: { name: 'fill', arguments: '{"selector":"#old","text":"stale"}' } },
+    ] } }).mockResolvedValue({ message: { role: 'assistant', content: 'FINAL SUCCESS: Page rechecked.' } });
+    await turnLoop(browser, baseMessages(), 2);
+    expect(shared.chromeToolSpies.fill).not.toHaveBeenCalled();
+  });
+
+  it('loads changed host context before the next reasoning turn', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'testronaut-context-'));
+    const file = path.join(directory, 'context.json');
+    const previous = process.env.TESTRONAUT_CONTEXT_PATH;
+    process.env.TESTRONAUT_CONTEXT_PATH = file;
+    fs.writeFileSync(file, JSON.stringify({ profile: { fullName: 'Updated Name' } }));
+    let call = 0;
+    shared.chatMock.mockImplementation(async ({ messages }) => {
+      call++;
+      if (call === 1) {
+        expect(messages.at(-1).content).toContain('Updated Name');
+        fs.writeFileSync(file, JSON.stringify({ profile: { fullName: 'Latest Name' } }));
+        return { message: { role: 'assistant', tool_calls: [{ id: 'dom', function: { name: 'get_dom', arguments: '{}' } }] } };
+      }
+      expect(messages.at(-1).content).toContain('Latest Name');
+      return { message: { role: 'assistant', content: 'FINAL SUCCESS: Updated data used.' } };
+    });
+    try { await turnLoop(browser, baseMessages(), 2); expect(call).toBe(2); }
+    finally {
+      if (previous === undefined) delete process.env.TESTRONAUT_CONTEXT_PATH;
+      else process.env.TESTRONAUT_CONTEXT_PATH = previous;
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
 
   beforeEach(() => {
     delete process.env.TESTRONAUT_SCREENSHOTS;
