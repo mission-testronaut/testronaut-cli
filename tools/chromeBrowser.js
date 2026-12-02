@@ -1,3 +1,4 @@
+import { prepareRadioVerification, serializeDocumentWithFormState } from './formState.js';
 // Keep browsers in project-local cache; matches ensureBrowsers()
 process.env.PLAYWRIGHT_BROWSERS_PATH = process.env.PLAYWRIGHT_BROWSERS_PATH || '0';
 
@@ -1127,6 +1128,7 @@ export class ChromeBrowser {
       }
       throw new Error('No clickable locator became ready');
     }
+    const verifyRadio = await prepareRadioVerification(chosen);
     // do the click (humanized policy → standard → hover+click → JS click)
     try {
       const humanized = await this._humanizedClick(chosen);
@@ -1137,6 +1139,8 @@ export class ChromeBrowser {
       try { await chosen.hover({ timeout: 1200 }).catch(()=>{}); await chosen.click({ timeout: 3000 }); }
       catch { await chosen.evaluate(el => el.click()); }
     }
+
+    await verifyRadio();
 
     // cheap settle so screenshots don't catch mid-paint
     if (waitDomReady) await this.page.waitForLoadState('domcontentloaded', { timeout: 3000 }).catch(()=>{});
@@ -1319,39 +1323,7 @@ export class ChromeBrowser {
     // read-only clone that embeds accessible frame documents so selectors and the
     // global output limit apply to the complete snapshot.
     try {
-      html = await this.page.evaluate(() => {
-        const serializeDocument = (doc) => {
-          const clone = doc.documentElement.cloneNode(true);
-          const sourceFrames = Array.from(doc.querySelectorAll('iframe'));
-          const clonedFrames = Array.from(clone.querySelectorAll('iframe'));
-
-          sourceFrames.forEach((sourceFrame, index) => {
-            const clonedFrame = clonedFrames[index];
-            if (!clonedFrame) return;
-            // iframe is a raw-text element in HTML parsers. Use a temporary
-            // custom element so Cheerio parses the embedded controls as markup.
-            const serializedFrame = doc.createElement('testronaut-frame');
-            for (const attribute of Array.from(clonedFrame.attributes)) {
-              serializedFrame.setAttribute(attribute.name, attribute.value);
-            }
-            clonedFrame.replaceWith(serializedFrame);
-            const label = sourceFrame.id || sourceFrame.name || sourceFrame.getAttribute('src') || `frame-${index + 1}`;
-            serializedFrame.setAttribute('data-testronaut-frame', label);
-            try {
-              const childDocument = sourceFrame.contentDocument;
-              if (!childDocument?.documentElement) throw new Error('inaccessible');
-              serializedFrame.setAttribute('data-testronaut-frame-status', 'same-origin');
-              serializedFrame.innerHTML = serializeDocument(childDocument);
-            } catch {
-              serializedFrame.setAttribute('data-testronaut-frame-status', 'cross-origin');
-              serializedFrame.textContent = '[cross-origin frame, content not accessible]';
-            }
-          });
-
-          return clone.outerHTML;
-        };
-        return serializeDocument(document);
-      });
+      html = await this.page.evaluate(serializeDocumentWithFormState);
     } catch {
       // Preserve the main-document snapshot if serialization races a navigation.
     }
@@ -1529,7 +1501,9 @@ export class ChromeBrowser {
       if (!await match.isVisible().catch(() => false)) continue;
 
       await match.scrollIntoViewIfNeeded().catch(() => {});
+      const verifyRadio = await prepareRadioVerification(match, timeout);
       await match.click({ timeout });
+      await verifyRadio();
       await this.page.waitForTimeout(500);
       return `clicked text "${text}"`;
     }
