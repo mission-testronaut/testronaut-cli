@@ -25,6 +25,7 @@ import path from 'path';
 import { ensureBrowsers } from '../tools/playwrightSetup.js';
 import { requestHumanInput } from './humanInput.js';
 import { selectOption } from './selectOption.js';
+import { browserPermission } from './browserPermission.js';
 import { getMfaCode } from './mfaCode.js';
 import { getEmailCode } from './emailCode.js';
 import { getEmailLink, openEmailLink } from './emailLink.js';
@@ -1827,6 +1828,7 @@ export const CHROME_TOOL_MAP = {
   reload: (b) => b.reload(),
   fill: (b, args) => b.fill(args),
   select_option: (b, args) => selectOption(b, args),
+  browser_permission: (b, args) => browserPermission(b, args),
   click: (b, args) => b.click(args),
   press_key: (b, args) => b.press_key(args),
   prepare_dialog_response: (b, args) => b.prepare_dialog_response(args),
