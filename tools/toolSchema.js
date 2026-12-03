@@ -15,6 +15,32 @@ const toolsSchema = [
   {
     type: 'function',
     function: {
+      name: 'browser_permission',
+      description: 'Inspect, allow, deny, or reset a native Chrome permission for the current site. Handles location/notification/camera/microphone prompts outside the DOM; JavaScript dialog tools do not handle these. Allow only when authorized by the mission. Geolocation allow requires supplied test coordinates; never invent a location. Changes apply only to this permission and current origin. An already-open prompt can keep its original request pending: use reload:true only when the mission permits reloading, then inspect the resulting page.',
+      parameters: {
+        type: 'object',
+        properties: {
+          permission: { type: 'string', enum: ['geolocation', 'notifications', 'camera', 'microphone'] },
+          action: { type: 'string', enum: ['inspect', 'allow', 'deny', 'reset'] },
+          reload: { type: 'boolean', default: false, description: 'After changing the decision, reload to clear an already-open native prompt. Requires mission authorization to reload; unsaved form values can be lost.' },
+          geolocation: {
+            type: 'object',
+            description: 'Required only for geolocation allow. Supplied test location; emulation applies to the entire browser context, while permission remains scoped to this origin.',
+            properties: {
+              latitude: { type: 'number', minimum: -90, maximum: 90 },
+              longitude: { type: 'number', minimum: -180, maximum: 180 },
+              accuracy: { type: 'number', minimum: 0 },
+            },
+            required: ['latitude', 'longitude'], additionalProperties: false,
+          },
+        },
+        required: ['permission', 'action'], additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'select_option',
       description: 'Select a native HTML select dropdown option by exact visible label or value and verify the resulting selection. For dependent dropdowns select parents first, then inspect the populated child options. Use click/keyboard tools for custom ARIA listboxes.',
       parameters: {

@@ -30,8 +30,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Install Chromium for dropdown regression tests
-        run: npx playwright install --with-deps chromium
+      - name: Install Chromium for browser regression tests
+        run: |
+          npx playwright install --with-deps chromium
+          sudo apt-get install -y xauth
 
       - name: Run unit tests
         run: npm test
+
+      - name: Test native permission prompts in headed Chromium
+        env:
+          TESTRONAUT_TEST_HEADED: '1'
+        run: xvfb-run --auto-servernum npm test -- --run tests/toolsTests/browserPermission.test.js

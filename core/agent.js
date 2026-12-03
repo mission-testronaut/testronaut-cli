@@ -244,6 +244,12 @@ JavaScript dialogs:
 - Browser-native alert, confirm, prompt, and beforeunload dialogs block their triggering action.
 - When a mission requires a particular response, call prepare_dialog_response immediately before the click, reload, or navigation that opens it. Specify the expected type, accept/dismiss decision, and an exact or partial message when known; provide input only when accepting a prompt.
 - Prepared responses are one-time and expire. Unexpected dialogs are dismissed fail-closed and reported to you and the mission report. Never assume an unexpected dialog was accepted.
+
+Browser permission prompts:
+- Chrome location, notification, camera, and microphone prompts are browser UI, outside the page DOM. prepare_dialog_response does not handle them; use browser_permission to inspect, allow, deny, or reset the permission for the current site.
+- Deny optional permission requests when the mission does not need that capability. Grant a permission only when the mission explicitly authorizes it. If a required decision is unspecified, ask the human.
+- Allow geolocation only with explicitly supplied test coordinates. Never infer the user's location, share the browser host's location, or invent coordinates to bypass a geographic restriction.
+- Permission overrides affect subsequent requests. An already-open prompt may keep the site waiting until a reload. When reloading is authorized, browser_permission with reload:true changes the decision and reloads; otherwise change the permission without reloading and ask the human if needed. Record a reload recovery when applicable. Re-inspect the page afterward; permission state alone does not prove the site continued.
       `.trim();
 
       const permittedRecoveries = Array.isArray(opts.recovery?.permitted)
