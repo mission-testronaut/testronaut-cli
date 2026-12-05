@@ -21,6 +21,7 @@ vi.mock('../../core/externalControl.js', () => ({
 
 import { ChromeBrowser } from '../../tools/chromeBrowser.js';
 import { turnLoop } from '../../core/turnLoop.js';
+import * as localHumanControl from '../../core/localHumanControl.js';
 import { runAgent } from '../../core/agent.js';
 import { resetLaunchProtocols } from '../../core/launchProtocol.js';
 import { holdBrowserOpenForReview } from '../../core/externalControl.js';
@@ -40,6 +41,23 @@ describe('core/agent.runAgent', () => {
   afterEach(() => {
     startSpy.mockRestore();
     closeSpy.mockRestore();
+  });
+
+  it.each(['returned', 'timed_out'])('reports local intervention %s and closes its browser', async outcome => {
+    const controller = { history: [], start: vi.fn(), close: vi.fn() };
+    const spy = vi.spyOn(localHumanControl, 'createLocalHumanControl').mockReturnValue(controller);
+    turnLoop.mockImplementationOnce(async () => {
+      controller.history.push({ category: 'captcha', reason: 'Fixture', outcome, durationMs: 100 });
+      if (outcome !== 'returned') throw new localHumanControl.HumanControlStopped(outcome);
+      return { success: true };
+    });
+    try {
+      const results = await runAgent([{ goal: 'Test fixture' }], 'Local takeover');
+      expect(results[0]).toMatchObject({ humanAssisted: true, interventions: [{ outcome }],
+        status: outcome === 'returned' ? 'passed' : 'human_action_required' });
+      expect(controller.close).toHaveBeenCalledOnce();
+      expect(closeSpy).toHaveBeenCalledOnce();
+    } finally { spy.mockRestore(); }
   });
 
   it('runs all goals and returns missionResults (all passed)', async () => {

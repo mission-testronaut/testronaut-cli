@@ -18,6 +18,16 @@ afterEach(() => {
 });
 
 describe('generateHtmlReport', () => {
+  it('labels assisted passes and escapes intervention details', () => {
+    const outPath = path.join(tmpDir, 'assisted.html');
+    generateHtmlReport({ missions: [{ missionName: 'Checkout', status: 'passed', humanAssisted: true,
+      interventions: [{ category: 'captcha', reason: '<script>unsafe</script>', outcome: 'returned', durationMs: 1250 }], steps: [] }] }, outPath);
+    const html = fs.readFileSync(outPath, 'utf8');
+    expect(html).toContain('Human assisted');
+    expect(html).toContain('&lt;script&gt;unsafe&lt;/script&gt;');
+    expect(html).toContain('returned · 1250ms');
+  });
+
   it('distinguishes evidence-backed completion from limited-evidence reports', () => {
     const outPath = path.join(tmpDir, 'verification-levels.html');
     generateHtmlReport({ missions: [{

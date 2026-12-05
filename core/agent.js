@@ -23,6 +23,7 @@
  */
 
 import 'dotenv/config';
+import { createLocalHumanControl, HumanControlStopped } from './localHumanControl.js';
 import { ChromeBrowser } from '../tools/chromeBrowser.js';
 import { turnLoop } from './turnLoop.js';
 import { applyGroundControlUpdate, createEmptyGroundControl, summarizeGroundControlForPrompt } from '../tools/contextControl.js';
@@ -42,6 +43,7 @@ import { holdBrowserOpenForReview } from './externalControl.js';
  * @returns {Promise<Array<{missionName:string, submissionType:string, submissionName:string|null, status:'passed'|'recovered'|'failed', steps:any[], startTime:number, endTime:number}>>}
  */
 export async function runAgent(goals, missionName, maxTurns = 20, retryLimit, opts = {}) {
+  const localControl = createLocalHumanControl(opts);
   const browser = new ChromeBrowser({
     domListLimit: opts.domListLimit,
     debug: opts.debug,
@@ -60,6 +62,8 @@ export async function runAgent(goals, missionName, maxTurns = 20, retryLimit, op
   const missionResults = [];
 
   try {
+    if (localControl) localControl.missionName = missionName;
+    localControl?.start();
     const tmpDir = path.resolve(process.cwd(), 'missions/tmp');
     fs.mkdirSync(tmpDir, { recursive: true });
 
@@ -68,6 +72,7 @@ export async function runAgent(goals, missionName, maxTurns = 20, retryLimit, op
 
     for (const goal of goals) {
       const goalStartTime = Date.now();
+      const interventionStart = localControl?.history.length || 0;
       const telemetryStart = groundControl.telemetry.length;
       const recoveryStart = groundControl.recoveries.length;
       const steps = [];
@@ -172,7 +177,9 @@ either "SUCCESS:" or "FAILURE:" followed by a short explanation.
 
 Human handoff:
 - Never solve, bypass, or weaken CAPTCHA, bot detection, access controls, authentication, or eligibility checks.
-- If progress requires a human to complete a challenge or sign in, ${process.env.TESTRONAUT_HUMAN_INPUT_TRANSPORT === 'ipc' && opts.humanInput?.enabled !== false
+- If progress requires a human to complete a challenge or sign in, ${localControl
+  ? 'report HUMAN_ACTION_REQUIRED[category]: reason. The local controller will pause this run for the human and require explicit handback. After handback, inspect the current page and continue only within the original mission scope.'
+  : process.env.TESTRONAUT_HUMAN_INPUT_TRANSPORT === 'ipc' && opts.humanInput?.enabled !== false
   ? 'use request_human_input with codeType "browser_handoff" and the host mission\'s handoff prompt. The human performs the step; after they return, re-inspect the page. If live handoff is unavailable or times out, respond exactly with "HUMAN_ACTION_REQUIRED[category]: reason".'
   : 'stop safely and respond exactly with "HUMAN_ACTION_REQUIRED[category]: reason".'}
 - Allowed categories are bot_check, captcha, authentication, verification, eligibility, and other.
@@ -285,34 +292,40 @@ JavaScript dialogs:
       ];
 
       // Run the turn loop for this goal
-      result = await turnLoop(
-        browser,
-        messages,
-        maxTurns,
-        0,    // currentTurn
-        0,    // retryCount
-        null, // currentStep
-        {
-          steps,
-          stepsArchive,
-          missionName,
-          goal: userContent,
-          retryLimit, 
-          groundControl,
-          resourceGuard: opts.resourceGuard,
-          humanInput: opts.humanInput,
-          automaticDomLimit: opts.automaticDomLimit,
-          onStep: (s) => {
-            // Append each step as a JSON line
-            try {
-              fs.appendFileSync(stepFile, JSON.stringify(s) + '\n');
-              // Keep memory in check: retain only the last ~20 steps in RAM
-              if (steps.length > 20) steps.splice(0, steps.length - 20);
-              stepsArchive.push(s);
-            } catch {} // best-effort; don’t crash the agent
+      try {
+        result = await turnLoop(
+          browser,
+          messages,
+          maxTurns,
+          0,    // currentTurn
+          0,    // retryCount
+          null, // currentStep
+          {
+            steps,
+            localControl,
+            stepsArchive,
+            missionName,
+            goal: userContent,
+            retryLimit,
+            groundControl,
+            resourceGuard: opts.resourceGuard,
+            humanInput: opts.humanInput,
+            automaticDomLimit: opts.automaticDomLimit,
+            onStep: (s) => {
+              // Append each step as a JSON line
+              try {
+                fs.appendFileSync(stepFile, JSON.stringify(s) + '\n');
+                // Keep memory in check: retain only the last ~20 steps in RAM
+                if (steps.length > 20) steps.splice(0, steps.length - 20);
+                stepsArchive.push(s);
+              } catch {} // best-effort; don’t crash the agent
+            }
           }
-        }
-      );
+        );
+      } catch (error) {
+        if (!(error instanceof HumanControlStopped)) throw error;
+        result = { success: false, humanAction: error.humanAction, finalMessage: error.message };
+      }
 
       function dedupeSteps(steps) {
         const copy = [...steps];
@@ -340,6 +353,7 @@ JavaScript dialogs:
         submissionType: goal.submissionType || goal.label,
         submissionName: goal.submissionName || null,
         status: humanAction ? 'human_action_required' : succeeded ? (recoveries.length ? 'recovered' : 'passed') : 'failed',
+        ...(localControl ? { humanAssisted: localControl.history.length > interventionStart, interventions: localControl.history.slice(interventionStart) } : {}),
         finalMessage: result?.finalMessage || '',
         verification: humanAction ? 'human_action_required' : succeeded
           ? (result?.completedBy === 'jev_gate' ? 'verified' : result?.evidenceRecorded ? 'evidence_recorded' : 'limited_evidence')
@@ -373,6 +387,7 @@ JavaScript dialogs:
       : '✅ Mission accomplished.\n');
     return missionResults;
   } finally {
+    localControl?.close();
     // A mission-level human question must be returned to the caller immediately.
     // Holding the browser here would delay publication of the question until the
     // review timeout expires.

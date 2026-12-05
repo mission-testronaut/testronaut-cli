@@ -110,7 +110,10 @@ const uploadScreenshots = !args.includes('--no-upload-screenshots');
 args = args.filter(arg => arg !== '--no-upload-screenshots');
 const strictRecoveryFlag = args.includes('--strict-recovery');
 args = args.filter(arg => arg !== '--strict-recovery');
-const headedMode = args.includes('--head') || args.includes('--headed');
+const humanInteraction = args.includes('--human-interaction');
+args = args.filter(arg => arg !== '--human-interaction');
+if (humanInteraction) process.env.TESTRONAUT_HUMAN_INTERACTION = '1';
+const headedMode = humanInteraction || args.includes('--head') || args.includes('--headed');
 args = args.filter(arg => arg !== '--head' && arg !== '--headed');
 if (headedMode) process.env.TESTRONAUT_HEADED = '1';
 process.env.TESTRONAUT_SCREENSHOTS = screenshotsEnabled ? '1' : '0';
@@ -899,6 +902,7 @@ Options:
   --guardrails[=<mode>]      Opt in to Jev guardrails: live (default), shadow, or off
   --beta-model-routing      Enable beta model switching for cost, balanced, or speed
   --session=<mode>          Browser auth reuse: isolated (default) or shared-auth
+  --human-interaction      Enable local headed browser takeover (pause/resume/cancel)
   --head, --headed          Show the live browser while the agent works
   -o, --options key=value   Set run options, such as mfa=github-test-mfa or inbox=github-staging
   --dev                     Use the staging API base URL
@@ -1297,6 +1301,8 @@ const report = {
     totalMissions: flatMissions.length,
     passed: flatMissions.filter(m => m.status === 'passed').length,
     recovered: flatMissions.filter(m => m.status === 'recovered').length,
+    humanAssisted: flatMissions.filter(m => m.humanAssisted).length,
+    unattendedPassed: flatMissions.filter(m => m.status === 'passed' && !m.humanAssisted).length,
     humanActionRequired: flatMissions.filter(m => m.status === 'human_action_required').length,
     failed: flatMissions.filter(m => m.status === 'failed').length,
   },

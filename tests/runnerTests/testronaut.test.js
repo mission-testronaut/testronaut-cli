@@ -194,6 +194,18 @@ describe('cli/testronaut.runMissions (with enforceTurnBudget)', () => {
     log.mockRestore();
   });
 
+  it('does not reinterpret a completed live handoff as an outstanding request', async () => {
+    loadConfig.mockResolvedValue({});
+    enforceTurnBudget.mockReturnValue({ effectiveMax: 20, limits: {}, notes: [], strict: false });
+    runAgent.mockResolvedValue([{ status: 'passed', humanAssisted: true, steps: [
+      { result: 'Human intervention completed', events: ['HUMAN_ACTION_REQUIRED[captcha]: Synthetic checkpoint'] },
+      { result: 'SUCCESS: completed' },
+    ] }]);
+    const results = await runMissions({ mission: 'Test fixture' }, 'Assisted');
+    expect(results[0].status).toBe('passed');
+    expect(results[0].humanAction).toBeUndefined();
+  });
+
   it('returns a structured human handoff for bot protection', async () => {
     loadConfig.mockResolvedValue({});
     enforceTurnBudget.mockReturnValue({ effectiveMax: 20, limits: {}, notes: [], strict: false });
