@@ -273,7 +273,9 @@ export async function runMissions({ preMission, mission, postMission, tags = [],
     const resultTrace = (result.steps || []).flatMap(step => [step?.result, ...(step?.events || [])]).filter(Boolean).join('\n');
     // Preserve compatibility with older/custom agents that communicate the
     // terminal verdict through step text but return an inconsistent status.
-    const humanAction = humanActionMetadata(resultTrace || terminalResult, { storageStatePath: process.env.TESTRONAUT_STORAGE_STATE_PATH });
+    // A completed live handoff can leave historical markers in plan/events.
+    // Modern assisted results already carry their final structured status.
+    const humanAction = result.humanAssisted ? null : humanActionMetadata(resultTrace || terminalResult, { storageStatePath: process.env.TESTRONAUT_STORAGE_STATE_PATH });
     if (humanAction) {
       result.status = 'human_action_required';
       result.humanAction = humanAction;

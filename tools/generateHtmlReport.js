@@ -219,13 +219,14 @@ export function generateHtmlReport(report, outputPath) {
       <details class="mission-submission">
         <summary>
           <span class="name">${prettyTitle}</span>
-          <span class="status ${statusClass}">${badge(m.status, m.verification)}</span>
+          <span class="status ${statusClass}">${badge(m.status, m.verification)}${m.humanAssisted ? ' · 👤 Human assisted' : ''}</span>
           <span class="meta">steps: ${steps.length} • duration: ${mDurationSec}s • ${esc(tokenMeta(missionModelUsage, missionJevUsage))}</span>
           <span class="toolbar">
             <button class="btn-mini toggle" data-scope="submission" aria-label="Expand">▼</button>
           </span>
         </summary>
         <div class="steps">
+          ${m.interventions?.length ? `<div class="interventions"><h4>Human interventions</h4>${m.interventions.map(item => `<p>${esc(item.category)}: ${esc(item.reason)} · ${esc(item.outcome)} · ${esc(item.durationMs)}ms</p>`).join('')}</div>` : ''}
           ${recoveryItems}
           ${stepItems || '<div class="empty">No steps recorded.</div>'}
         </div>
@@ -279,7 +280,7 @@ export function generateHtmlReport(report, outputPath) {
         <summary>
           <span class="name">${esc(missionName)}</span>
           <span class="mission-tags">${tags.map(tag => `<span class="tag-small" style="${tagStyle(tag)}">${esc(tag)}</span>`).join('')}</span>
-          <span class="status ${status === 'failed' ? 'bad' : status === 'human_action_required' || status === 'recovered' || verification === 'limited_evidence' ? 'warn' : 'ok'}">${badge(status, verification)}</span>
+          <span class="status ${status === 'failed' ? 'bad' : status === 'human_action_required' || status === 'recovered' || verification === 'limited_evidence' ? 'warn' : 'ok'}">${badge(status, verification)}${subs.some(s => s.humanAssisted) ? ' · 👤 Human assisted' : ''}</span>
           <span class="meta">${sourceFiles.length ? `${sourceFiles.map(esc).join(', ')} • ` : ''}submissions: ${subs.length} • steps: ${totalSteps} • duration: ${groupDur}s • ${esc(tokenMeta(groupModelUsage, groupJevUsage))}</span>
           <span class="toolbar">
             <button class="btn-mini toggle" data-scope="mission" aria-label="Expand">▼</button>
@@ -302,9 +303,10 @@ export function generateHtmlReport(report, outputPath) {
     acc.passed += st === 'passed' ? 1 : 0;
     acc.recovered += st === 'recovered' ? 1 : 0;
     acc.humanActionRequired += st === 'human_action_required' ? 1 : 0;
+    acc.humanAssisted += grouped[name].some(s => s.humanAssisted) ? 1 : 0;
     acc.failed += st === 'failed' ? 1 : 0;
     return acc;
-  }, { total: 0, passed: 0, recovered: 0, humanActionRequired: 0, failed: 0 });
+  }, { total: 0, passed: 0, recovered: 0, humanActionRequired: 0, humanAssisted: 0, failed: 0 });
 
   const html = `<!DOCTYPE html>
 <html>
@@ -593,6 +595,7 @@ export function generateHtmlReport(report, outputPath) {
     <div class="pill">Missions: ${esc(summary.totalMissions ?? totals.total)}</div>
     <div class="pill ok">Passed: ${esc(summary.passed ?? totals.passed)}</div>
     <div class="pill warn">Recovered: ${esc(summary.recovered ?? totals.recovered)}</div>
+    <div class="pill warn">Human assisted: ${esc(summary.humanAssisted ?? totals.humanAssisted)}</div>
     <div class="pill warn">Human action: ${esc(summary.humanActionRequired ?? totals.humanActionRequired)}</div>
     <div class="pill bad">Failed: ${esc(summary.failed ?? totals.failed)}</div>
     ${optimization?.configured ? `<div class="pill">Optimization: ${esc(optimization.objective)} (${esc(optimization.mode)})</div>` : ''}

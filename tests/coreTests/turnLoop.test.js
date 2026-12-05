@@ -147,12 +147,58 @@ describe('turnLoop', () => {
     expect(shared.chatMock).toHaveBeenCalledTimes(2);
   });
 
+  it('waits for a local human handoff before asking the model to continue', async () => {
+    const { LocalHumanControl } = await import('../../core/localHumanControl.js');
+    const { PassThrough } = await import('node:stream');
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const localControl = new LocalHumanControl({ input, output });
+    localControl.start();
+    shared.chatMock.mockResolvedValueOnce({ message: { role: 'assistant', content: 'HUMAN_ACTION_REQUIRED[captcha]: Synthetic checkpoint' } })
+      .mockResolvedValue({ message: { role: 'assistant', content: 'FINAL SUCCESS: Human changed the page.' } });
+    const running = turnLoop(browser, baseMessages(), 3, 0, 0, {}, { localControl });
+    try {
+      await vi.waitFor(() => expect(localControl.state).toBe('paused'));
+      expect(shared.chatMock).toHaveBeenCalledTimes(1);
+      expect(shared.chromeToolSpies.fill).not.toHaveBeenCalled();
+      input.write('resume\n');
+      const result = await running;
+      expect(result.success).toBe(true);
+      expect(localControl.history[0].outcome).toBe('returned');
+      expect(shared.chromeToolSpies.get_dom).toHaveBeenCalled();
+    } finally { localControl.close(); }
+  });
+
+  it('discards a model response when takeover was requested during reasoning', async () => {
+    let checks = 0;
+    const localControl = { checkpoint: vi.fn(async () => ({ resumed: ++checks === 2 })) };
+    shared.chatMock.mockResolvedValueOnce({ message: { role: 'assistant', tool_calls: [
+      { id: 'stale', function: { name: 'fill', arguments: '{"selector":"#old","text":"stale"}' } },
+    ] } }).mockResolvedValue({ message: { role: 'assistant', content: 'FINAL SUCCESS: Rechecked.' } });
+    await turnLoop(browser, baseMessages(), 3, 0, 0, {}, { localControl });
+    expect(shared.chromeToolSpies.fill).not.toHaveBeenCalled();
+    expect(shared.chromeToolSpies.get_dom).toHaveBeenCalled();
+  });
+
   it('discards remaining actions planned before a human changed the browser', async () => {
     shared.chatMock.mockResolvedValueOnce({ message: { role: 'assistant', tool_calls: [
       { id: 'human', function: { name: 'request_human_input', arguments: '{"prompt":"Continue"}' } },
       { id: 'stale', function: { name: 'fill', arguments: '{"selector":"#old","text":"stale"}' } },
     ] } }).mockResolvedValue({ message: { role: 'assistant', content: 'FINAL SUCCESS: Page rechecked.' } });
     await turnLoop(browser, baseMessages(), 2);
+    expect(shared.chromeToolSpies.fill).not.toHaveBeenCalled();
+  });
+
+  it('refreshes the page before reasoning after takeover between tool calls', async () => {
+    let checks = 0;
+    const localControl = { checkpoint: vi.fn(async () => ({ resumed: ++checks === 3 })) };
+    shared.chatMock.mockResolvedValueOnce({ message: { role: 'assistant', tool_calls: [
+      { id: 'stale', function: { name: 'fill', arguments: '{"selector":"#old","text":"stale"}' } },
+    ] } }).mockImplementationOnce(async () => {
+      expect(shared.chromeToolSpies.get_dom).toHaveBeenCalled();
+      return { message: { role: 'assistant', content: 'FINAL SUCCESS: Rechecked.' } };
+    });
+    await turnLoop(browser, baseMessages(), 3, 0, 0, {}, { localControl });
     expect(shared.chromeToolSpies.fill).not.toHaveBeenCalled();
   });
 

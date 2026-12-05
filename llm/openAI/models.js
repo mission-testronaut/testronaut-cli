@@ -6,7 +6,7 @@
 export const OPENAI_MODELS = [
   { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra', description: 'highest capability for complex reasoning and coding', contextWindow: 1050000 },
   { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', description: 'balanced intelligence and cost', contextWindow: 1050000 },
-  { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', description: 'fast visual reasoning and computer use', contextWindow: 1050000 },
+  { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', description: 'fast visual reasoning and computer use', contextWindow: 1050000, chatToolReasoningEffort: 'none' },
   { id: 'gpt-6-luna', label: 'GPT-6 Luna', description: 'cost-sensitive, high-volume workloads', contextWindow: 1050000 },
 
   { id: 'gpt-5.6', label: 'GPT-5.6 Sol', description: 'previous flagship capability', contextWindow: 1050000, chatToolReasoningEffort: 'none', legacy: true },

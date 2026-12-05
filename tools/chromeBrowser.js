@@ -45,8 +45,10 @@ export function assertHeadedDisplayAvailable({
 
   throw new Error(
     'Head mode needs a graphical Linux session, but DISPLAY and WAYLAND_DISPLAY are not set. ' +
-    'Run this command from a desktop terminal (or connect with X/Wayland forwarding). ' +
-    'For CI or remote shells without a display, omit --head; xvfb-run can provide a virtual display, but it will not be visible.'
+    'Run from a desktop terminal, use SSH X11 forwarding, or connect a private desktop viewer (such as noVNC) to a virtual display. ' +
+    'Setting DISPLAY alone or using xvfb-run does not provide a visible browser. ' +
+    'For terminal MFA-code entry only, omit --head, --headed, and --human-interaction; short-code prompts work headlessly. ' +
+    'Setup: https://docs.testronaut.app/docs/guides/remote-headed-browser'
   );
 }
 

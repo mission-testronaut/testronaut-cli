@@ -14,6 +14,50 @@ npx testronaut checkout.mission.js --head
 human input in the terminal; use `--no-human-input` when an unattended run must
 never prompt.
 
+Opt into local browser takeover:
+
+```bash
+npx testronaut checkout.mission.js --human-interaction
+```
+
+This launches a headed browser and requires an interactive terminal and a local
+graphical display (including a working display in WSL/Linux). Type `pause` and
+press Enter to request control. **Wait for “Agent paused” before touching the
+browser**: an in-flight browser action or model request must finish first. Use
+the existing browser window, then type `resume` and press Enter to return
+control, or `cancel` to stop. The agent re-inspects the page and discards pending
+actions after handback. Completing a challenge never automatically resumes it.
+
+The agent can request the same handoff for CAPTCHA, login, or other human-only
+steps. It does not solve challenges itself. The terminal shows the mission and
+reason; handback authorizes continuation only within the original mission scope.
+The website keeps running while the agent waits, so sessions can still expire.
+
+The waiting timeout defaults to 300 seconds; configure it with
+`TESTRONAUT_HUMAN_INTERACTION_TIMEOUT` (positive seconds). Timeout, terminal
+closure, or cancellation stops the run with a structured `human_action_required`
+result and closes the browser. JSON reports retain `status` and add
+`humanAssisted`, `interventions`, and summary counts for `humanAssisted` and
+`unattendedPassed`. HTML reports label assisted runs and show intervention
+reasons, durations, and outcomes.
+
+Headless runs retain the existing structured handoff behavior. Local takeover
+cannot attach to remote browsers or external-control/IPC hosts. Short verification
+code prompts still work; takeover commands are suspended while that prompt owns
+the terminal. `--no-human-input` disables short-code prompts; omit
+`--human-interaction` to disable browser takeover.
+
+A synthetic headed-browser check is available without model credentials or an
+external website:
+
+```bash
+xvfb-run -a node tests/fixtures/verify-local-handoff.mjs
+```
+
+On a desktop with a display already configured, omit `xvfb-run -a`. The fixture
+simulates a human click and checks that session state survives and explicit
+handback is still required.
+
 Native HTML dropdowns use the `select_option` tool with `selector` and exactly
 one of `label` (visible text) or `value`. An optional `frame` scopes the selector
 to an iframe. The tool waits for matching options, dispatches normal input/change
@@ -57,7 +101,11 @@ Head mode requires a graphical desktop session. On Linux, `DISPLAY` or
 `WAYLAND_DISPLAY` must be available. A remote shell or CI runner normally has no
 visible desktop; run the command in a local desktop terminal or use display
 forwarding. `xvfb-run` can satisfy Chromium in automation, but its virtual
-display is not visible to the user.
+display is not visible to the user unless a desktop viewer is connected. See
+[remote development server setup](https://docs.testronaut.app/docs/guides/remote-headed-browser)
+for X11 forwarding and a private noVNC viewer. If you only need to type an MFA
+code in the terminal, omit `--head`, `--headed`, and `--human-interaction`;
+short-code prompts work headlessly.
 
 **Official Testronaut ecosystem:** [testronaut.app](https://testronaut.app) · [Documentation](https://docs.testronaut.app) · [Mission Control](https://mission.testronaut.app) · [npm](https://www.npmjs.com/package/testronaut)
 
