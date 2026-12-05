@@ -10,8 +10,9 @@ describe('external browser control', () => {
     const file = join(directory, 'control.json');
     await writeFile(file, JSON.stringify({ state: 'pause_requested', requestId: 'one' }));
     const waiting = waitForExternalControl(file, { intervalMs: 5 });
-    await new Promise(resolve => setTimeout(resolve, 15));
-    expect(JSON.parse(await readFile(file, 'utf8')).state).toBe('paused');
+    await expect.poll(async () => JSON.parse(await readFile(file, 'utf8')).state, {
+      timeout: 1000,
+    }).toBe('paused');
     await writeFile(file, JSON.stringify({ state: 'running', requestId: 'one' }));
     await expect(waiting).resolves.toMatchObject({ resumed: true });
   });
@@ -25,8 +26,9 @@ describe('external browser control', () => {
     const file = join(directory, 'control.json');
     await writeFile(file, JSON.stringify({ state: 'running' }));
     const holding = holdBrowserOpenForReview(file, { timeoutSeconds: 2, intervalMs: 5 });
-    await new Promise(resolve => setTimeout(resolve, 15));
-    expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({ state: 'paused', phase: 'review' });
+    await expect.poll(async () => JSON.parse(await readFile(file, 'utf8')), {
+      timeout: 1000,
+    }).toMatchObject({ state: 'paused', phase: 'review' });
     await writeFile(file, JSON.stringify({ state: 'running' }));
     await expect(holding).resolves.toEqual({ held: true, released: true });
   });
