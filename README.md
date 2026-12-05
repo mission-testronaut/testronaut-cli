@@ -64,6 +64,57 @@ to an iframe. The tool waits for matching options, dispatches normal input/chang
 events, and verifies the selected value. Select dependent parents first, then
 inspect and select the child dropdown.
 
+Chrome permission prompts use `browser_permission`. It supports `geolocation`,
+`notifications`, `camera`, and `microphone`, with four actions:
+
+- `inspect` reads the current permission state.
+- `deny` blocks the permission for the current site.
+- `allow` grants the permission when the mission explicitly authorizes it.
+- `reset` restores the selected site's permission to `prompt`.
+
+For a survey that can select a store manually, authorize the mission to deny
+optional location access. Before the site requests location, the agent can call:
+
+```js
+browser_permission({ permission: 'geolocation', action: 'deny' })
+```
+
+If Chrome already has a permission bubble open, changing the decision alone can
+leave the original request waiting. When the mission permits reloading the page,
+the agent can clear that prompt and let the site retry with the new decision:
+
+```js
+browser_permission({ permission: 'geolocation', action: 'deny', reload: true })
+```
+
+Reloading can discard unsaved form values. Without authorization to reload,
+change the decision without `reload` and request human assistance if needed.
+
+For an authorized geolocation test, supply the test location explicitly:
+
+```js
+browser_permission({
+  permission: 'geolocation',
+  action: 'allow',
+  geolocation: { latitude: 51.05, longitude: -114.07, accuracy: 15 },
+})
+```
+
+The tool operates on the active HTTPS site's origin (HTTP localhost is supported
+for local tests). Permission decisions persist for the browser context and
+survive tab changes. Each decision changes one permission for one origin;
+`reset` leaves other site decisions intact. Geolocation emulation applies to
+the whole browser context, so use a separate context for tests needing different
+locations. Coordinates must come from the authorized mission data.
+
+The tool verifies the resulting permission state and records it in the normal
+tool trace. A `prompt` state does not indicate whether a permission bubble is
+currently open. After responding, the agent re-inspects the page; the site may
+need its location action retried or a permitted reload to leave a loading overlay.
+JavaScript alerts and confirms continue to use `prepare_dialog_response`.
+Implementation references: [Chrome permission overrides](https://chromedevtools.github.io/devtools-protocol/tot/Browser/#method-setPermission)
+and [Playwright geolocation emulation](https://playwright.dev/docs/api/class-browsercontext#browser-context-set-geolocation).
+
 Embedded runners can set `TESTRONAUT_HUMAN_INPUT_TRANSPORT=ipc` when launching
 Node with an IPC channel. The input tool sends `testronaut:human_input_request`
 with `requestId`, `prompt`, `codeType`, and `timeoutMs`; the host replies with
