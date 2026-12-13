@@ -24,6 +24,7 @@
 
 import 'dotenv/config';
 import { createLocalHumanControl, HumanControlStopped } from './localHumanControl.js';
+import { createManagedHumanControl } from './managedHumanControl.js';
 import { ChromeBrowser } from '../tools/chromeBrowser.js';
 import { turnLoop } from './turnLoop.js';
 import { applyGroundControlUpdate, createEmptyGroundControl, summarizeGroundControlForPrompt } from '../tools/contextControl.js';
@@ -43,7 +44,6 @@ import { holdBrowserOpenForReview } from './externalControl.js';
  * @returns {Promise<Array<{missionName:string, submissionType:string, submissionName:string|null, status:'passed'|'recovered'|'failed', steps:any[], startTime:number, endTime:number}>>}
  */
 export async function runAgent(goals, missionName, maxTurns = 20, retryLimit, opts = {}) {
-  const localControl = createLocalHumanControl(opts);
   const browser = new ChromeBrowser({
     domListLimit: opts.domListLimit,
     debug: opts.debug,
@@ -57,6 +57,7 @@ export async function runAgent(goals, missionName, maxTurns = 20, retryLimit, op
     browserStatusHeartbeatMs: opts.browserStatusHeartbeatMs,
     pointer: opts.pointer,
   });
+  const localControl = createManagedHumanControl({ ...opts, inspect: () => browser.get_dom({ limit: 15000 }) }) || createLocalHumanControl(opts);
   await browser.start();
   let result;
   const missionResults = [];
@@ -393,7 +394,7 @@ Browser permission prompts:
       : '✅ Mission accomplished.\n');
     return missionResults;
   } finally {
-    localControl?.close();
+    await localControl?.close({ completed: missionResults.length > 0 && missionResults.every(mission => ['passed', 'recovered'].includes(mission.status)) });
     // A mission-level human question must be returned to the caller immediately.
     // Holding the browser here would delay publication of the question until the
     // review timeout expires.
