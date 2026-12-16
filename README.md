@@ -847,3 +847,22 @@ MIT
 
 If Testronaut saves you time, consider fueling the mission:  
 [![Donate](https://img.shields.io/badge/Donate-Coffee%20Fuel%20for%20Testronaut-ff813f?style=for-the-badge&logo=buy-me-a-coffee&logoColor=white)](https://buymeacoffee.com/testronaut)
+
+### Managed browser control (staging integration)
+
+The managed runtime sets `TESTRONAUT_MANAGED_TAKEOVER=1` and supplies run-scoped
+worker credentials. The agent attaches to the existing isolated loopback browser
+context, preserving the session across human takeover. It acknowledges pauses at
+safe boundaries, waits through viewer disconnects, and re-inspects before
+acknowledging explicit handback. Stop and expiry end the run.
+
+Managed runs use the bundled Playwright client even when repository production
+installation omits development dependencies. The runtime also supplies the run ID
+and report directory. Startup failures produce fixed, safe report messages;
+unknown exceptions do not enter report content. Form input values are removed
+from managed DOM snapshots. This is not general screenshot or text redaction.
+
+The app and infrastructure provide authorization, entitlement checks, viewer
+ownership, notifications, independent browser expiry, and report storage. This
+integration does not expose a public debugging endpoint or transfer a local
+browser to the cloud. Managed screenshots are currently disabled by the runtime.

@@ -6,6 +6,9 @@ process.env.PLAYWRIGHT_BROWSERS_PATH = process.env.PLAYWRIGHT_BROWSERS_PATH || '
 import { createRequire } from 'module';
 const req = createRequire(process.cwd() + '/noop.js'); // resolve from user project
 async function loadPlaywright() {
+  // Managed jobs attach to the browser supplied by the runtime image. Project
+  // devDependencies may be omitted, and must not select a mismatched CDP client.
+  if (process.env.TESTRONAUT_MANAGED_TAKEOVER === '1') return createRequire(import.meta.url)('playwright');
   try { return req('playwright'); } catch {}
   try { return req('@playwright/test'); } catch {}
   try { return req('playwright-core'); } catch {}
@@ -868,8 +871,16 @@ export class ChromeBrowser {
     }
     let first;
     try {
-      this.context = await this.browser.newContext(contextOptions);
-      first = await this.context.newPage();
+      if (process.env.TESTRONAUT_MANAGED_TAKEOVER === '1') {
+        if (!['http://127.0.0.1:9222', 'http://localhost:9222'].includes(this.remoteEndpoint)) throw new Error('Managed takeover requires the isolated loopback browser.');
+        this.context = this.browser.contexts()[0];
+        if (!this.context) throw new Error('Managed browser context is unavailable.');
+        first = this.context.pages()[0];
+        if (!first) throw new Error('Managed browser page is unavailable.');
+      } else {
+        this.context = await this.browser.newContext(contextOptions);
+        first = await this.context.newPage();
+      }
     } catch (error) {
       this._publishBrowserStatus('unavailable', { reason: 'context_start_failed', expected: false });
       throw error;
@@ -1333,6 +1344,11 @@ export class ChromeBrowser {
 
     // --- 4) Optional DOM reduction/cleanup (your existing steps) ---
     let $ = cheerio.load(html);
+    if (process.env.TESTRONAUT_MANAGED_TAKEOVER === '1') {
+      // Human-entered form values must not enter model transcripts or reports.
+      $('input').removeAttr('value');
+      $('textarea, [contenteditable="true"]').text('');
+    }
 
     // Restore the public marker shape after the HTML parser has materialized
     // the temporary element's descendants.

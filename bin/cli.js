@@ -56,6 +56,7 @@ import url from 'url';
 import { ensureBrowsers } from '../tools/playwrightSetup.js';
 import { discoverMissionFiles } from '../core/missionDiscovery.js';
 import { loadMissionModule } from '../core/missionLoader.js';
+import { managedStartupFailure } from '../core/managedStartupFailure.js';
 import { loadConfig } from '../core/config.js';
 import { matchesTagFilter, normalizeTagMatch, normalizeTags } from '../core/tags.js';
 import { createTerminalUi } from './terminalUi.js';
@@ -68,7 +69,7 @@ import { applyOptimizationPolicy, OPTIMIZATION_MODES, OPTIMIZATION_OBJECTIVES, r
 process.env.PLAYWRIGHT_BROWSERS_PATH = process.env.PLAYWRIGHT_BROWSERS_PATH || '0';
 
 const TMP_DIR = path.resolve('./missions/tmp');
-const runId = `run_${Date.now()}`;
+const runId = process.env.TESTRONAUT_MANAGED_TAKEOVER === '1' && /^[a-zA-Z0-9_-]{1,100}$/.test(process.env.MANAGED_RUN_ID || '') ? process.env.MANAGED_RUN_ID : `run_${Date.now()}`;
 const startTime = new Date();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLI_VERSION = JSON.parse(
@@ -1024,7 +1025,7 @@ if (optimizationPolicy.objective === 'tokens' && optimizationPolicy.mode !== 'of
 if (optimizationPolicy.routingRequested && !optimizationPolicy.betaModelRouting) {
   console.warn('⚠️ Model routing is beta and remains disabled. Add --beta-model-routing or optimization.beta.modelRouting=true to enable it.');
 }
-const outputDir = resolveReportDir(tagConfig);
+const outputDir = process.env.TESTRONAUT_MANAGED_TAKEOVER === '1' && process.env.TESTRONAUT_MANAGED_REPORT_DIR ? path.resolve(process.env.TESTRONAUT_MANAGED_REPORT_DIR) : resolveReportDir(tagConfig);
 process.env.TESTRONAUT_OUTPUT_DIR = outputDir;
 process.env.TESTRONAUT_RUN_ID = runId;
 
@@ -1184,6 +1185,7 @@ if (!jsonOutput) {
 
 const runFile = async (filePath) => {
   const modulePath = resolveMissionPath(filePath, { cwd: process.cwd(), missionsRoot });
+  const managedStartTime = Date.now();
   try {
     if (!fs.existsSync(modulePath)) {
       const suggestion = closestMissionMatch(filePath, discoveredMissions);
@@ -1221,6 +1223,10 @@ const runFile = async (filePath) => {
   } catch (err) {
     console.error(`❌ Error running mission: ${filePath}`);
     console.error(`   ${err?.message || err}`);
+    if (process.env.TESTRONAUT_MANAGED_TAKEOVER === '1') {
+      const endTime = Date.now();
+      allResults.push({ file: path.relative(process.cwd(), modulePath), result: managedStartupFailure(err), startTime: managedStartTime, endTime, durationMs: Math.max(0, endTime - managedStartTime) });
+    }
   }
   return false;
 };
