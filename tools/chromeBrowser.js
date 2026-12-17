@@ -1,3 +1,4 @@
+import { prepareRadioVerification, serializeDocumentWithFormState } from './formState.js';
 // Keep browsers in project-local cache; matches ensureBrowsers()
 process.env.PLAYWRIGHT_BROWSERS_PATH = process.env.PLAYWRIGHT_BROWSERS_PATH || '0';
 
@@ -5,6 +6,9 @@ process.env.PLAYWRIGHT_BROWSERS_PATH = process.env.PLAYWRIGHT_BROWSERS_PATH || '
 import { createRequire } from 'module';
 const req = createRequire(process.cwd() + '/noop.js'); // resolve from user project
 async function loadPlaywright() {
+  // Managed jobs attach to the browser supplied by the runtime image. Project
+  // devDependencies may be omitted, and must not select a mismatched CDP client.
+  if (process.env.TESTRONAUT_MANAGED_TAKEOVER === '1') return createRequire(import.meta.url)('playwright');
   try { return req('playwright'); } catch {}
   try { return req('@playwright/test'); } catch {}
   try { return req('playwright-core'); } catch {}
@@ -24,13 +28,33 @@ import fs from 'fs';
 import path from 'path';
 import { ensureBrowsers } from '../tools/playwrightSetup.js';
 import { requestHumanInput } from './humanInput.js';
+import { selectOption } from './selectOption.js';
+import { browserPermission } from './browserPermission.js';
 import { getMfaCode } from './mfaCode.js';
 import { getEmailCode } from './emailCode.js';
 import { getEmailLink, openEmailLink } from './emailLink.js';
+import { HumanizedPointerUnavailableError, requestHumanizedTrajectory } from './humanizedPointer.js';
 
 const FILES_DIR = path.join('missions', 'files');
 const REPORTS_DIR = process.env.TESTRONAUT_OUTPUT_DIR || path.join('missions', 'mission_reports');
 const FILES_LOG = path.join(REPORTS_DIR, 'files.jsonl');
+
+export function assertHeadedDisplayAvailable({
+  headed = false,
+  platform = process.platform,
+  env = process.env,
+} = {}) {
+  if (!headed || platform !== 'linux') return;
+  if (env.DISPLAY || env.WAYLAND_DISPLAY) return;
+
+  throw new Error(
+    'Head mode needs a graphical Linux session, but DISPLAY and WAYLAND_DISPLAY are not set. ' +
+    'Run from a desktop terminal, use SSH X11 forwarding, or connect a private desktop viewer (such as noVNC) to a virtual display. ' +
+    'Setting DISPLAY alone or using xvfb-run does not provide a visible browser. ' +
+    'For terminal MFA-code entry only, omit --head, --headed, and --human-interaction; short-code prompts work headlessly. ' +
+    'Setup: https://docs.testronaut.app/docs/guides/remote-headed-browser'
+  );
+}
 
 function ensureDir(p) {
   try { fs.mkdirSync(p, { recursive: true }); } catch {}
@@ -57,8 +81,23 @@ export class ChromeBrowser {
 
     this.domListLimit = options.domListLimit;
     this.debugEnabled = !!options.debug;
+    this.headed = !!options.headed;
+    this.pointer = options.pointer || { movement: 'direct', requirement: 'preferred' };
+    this._cursorPosition = null;
+    this._humanizedPointerWarningShown = false;
+    this._humanizedPointerUnavailable = false;
     this._domLimitLogged = false;
     this.storageStatePath = options.storageStatePath;
+    this.remoteEndpoint = options.remoteEndpoint;
+    this.liveViewPath = options.liveViewPath;
+    this.liveViewInteractable = options.liveViewInteractable === true;
+    this._liveViewPublished = false;
+    this.browserStatusPath = options.browserStatusPath;
+    this.browserStatusHeartbeatMs = Math.max(500, Number(options.browserStatusHeartbeatMs) || 2000);
+    this._browserStatusRevision = 0;
+    this._browserStatusHeartbeat = null;
+    this._expectedBrowserClose = false;
+    this._unexpectedBrowserClosed = false;
     this.dialogRules = [];
     this.dialogEvents = [];
     this._dialogRuleSequence = 0;
@@ -83,6 +122,47 @@ export class ChromeBrowser {
   _debugLog(...args) {
     if (this.debugEnabled) {
       console.log('[debug]', ...args);
+    }
+  }
+
+  async _humanizedClick(locator) {
+    if (this.pointer?.movement !== 'humanized') return false;
+    if (this._humanizedPointerUnavailable && this.pointer?.requirement !== 'required') return false;
+    try {
+      const box = await locator.boundingBox();
+      if (!box) throw new Error('Target has no visible bounding box');
+      const viewport = this.page.viewportSize() || await this.page.evaluate(() => ({
+        width: window.innerWidth,
+        height: window.innerHeight,
+      }));
+      const start = this._cursorPosition || { x: viewport.width / 2, y: viewport.height / 2 };
+      const trajectory = await requestHumanizedTrajectory({
+        start,
+        target: box,
+        seed: `${process.env.TESTRONAUT_RUN_ID || 'mission'}:${Date.now()}:${box.x}:${box.y}`,
+        apiBase: this.pointer.apiBase,
+        sessionToken: this.pointer.sessionToken,
+      });
+      let previousTime = 0;
+      for (const point of trajectory.points) {
+        const delay = Math.max(0, Math.min(50, point.t - previousTime));
+        if (delay) await this.page.waitForTimeout(delay);
+        await this.page.mouse.move(point.x, point.y);
+        previousTime = point.t;
+      }
+      await this.page.mouse.down();
+      await this.page.waitForTimeout(35 + Math.floor(Math.random() * 45));
+      await this.page.mouse.up();
+      this._cursorPosition = { x: trajectory.endpoint.x, y: trajectory.endpoint.y };
+      return true;
+    } catch (error) {
+      if (this.pointer?.requirement === 'required') throw error;
+      if (error instanceof HumanizedPointerUnavailableError) this._humanizedPointerUnavailable = true;
+      if (!this._humanizedPointerWarningShown) {
+        console.warn(`⚠️ ${error?.message || error}; using direct pointer movement.`);
+        this._humanizedPointerWarningShown = true;
+      }
+      return false;
     }
   }
 
@@ -687,19 +767,62 @@ export class ChromeBrowser {
     return inCI ? ['--no-sandbox', '--disable-setuid-sandbox'] : [];
   }
 
+  _publishBrowserStatus(status, details = {}) {
+    if (!this.browserStatusPath) return null;
+    const value = {
+      status,
+      revision: ++this._browserStatusRevision,
+      at: new Date().toISOString(),
+      ...details,
+    };
+    ensureDir(path.dirname(this.browserStatusPath));
+    const temporary = `${this.browserStatusPath}.${process.pid}.${value.revision}.tmp`;
+    fs.writeFileSync(temporary, JSON.stringify(value), { mode: 0o600 });
+    fs.renameSync(temporary, this.browserStatusPath);
+    return value;
+  }
+
+  _stopBrowserStatusHeartbeat() {
+    if (this._browserStatusHeartbeat) clearInterval(this._browserStatusHeartbeat);
+    this._browserStatusHeartbeat = null;
+  }
+
+  _installBrowserLifecycleListeners() {
+    if (!this.browserStatusPath || !this.browser || !this.context) return;
+    const closed = reason => {
+      this._stopBrowserStatusHeartbeat();
+      const expected = this._expectedBrowserClose === true;
+      if (!expected) this._unexpectedBrowserClosed = true;
+      this._publishBrowserStatus('closed', { reason, expected });
+    };
+    this.browser.on('disconnected', () => closed('browser_disconnected'));
+    this.context.on('close', () => closed('context_closed'));
+    this._publishBrowserStatus('available', { reason: 'browser_connected', expected: false });
+    this._browserStatusHeartbeat = setInterval(() => {
+      this._publishBrowserStatus('available', { reason: 'heartbeat', expected: false });
+    }, this.browserStatusHeartbeatMs);
+    this._browserStatusHeartbeat.unref?.();
+  }
+
 
   async start() {
+    this._publishBrowserStatus('connecting', { reason: 'browser_starting', expected: false });
     try {
-      const pw = await loadPlaywright();
+      assertHeadedDisplayAvailable({ headed: this.headed });
+    } catch (error) {
+      this._publishBrowserStatus('unavailable', { reason: 'browser_start_failed', expected: false });
+      throw error;
+    }
+    const pw = await loadPlaywright();
+    try {
       const launchArgs = [
        '--disable-dev-shm-usage',
        '--disable-gpu',
        ...this._chromiumLaunchArgsForCI(),
      ];
-      this.browser = await pw.chromium.launch({ 
-        headless: true,
-        args: launchArgs,
-      });    
+      this.browser = this.remoteEndpoint
+        ? await pw.chromium.connectOverCDP(this.remoteEndpoint)
+        : await pw.chromium.launch({ headless: !this.headed, args: launchArgs });
     } catch (err) {
       const msg = String(err?.message || err);
       const needsInstall =
@@ -708,23 +831,34 @@ export class ChromeBrowser {
         msg.includes('looks like Playwright') ||
         msg.includes('browserType.launch');
 
-      if (!needsInstall) throw err;
+      if (!needsInstall) {
+        this._publishBrowserStatus('unavailable', { reason: 'browser_start_failed', expected: false });
+        throw err;
+      }
 
       // Download the right browsers and retry once
       console.log('🧩 Playwright browsers missing or stale. Installing…');
       await ensureBrowsers({ browser: 'chromium', withDeps: true });
 
       // Retry
-      const pw = await loadPlaywright();
+      if (this.remoteEndpoint) {
+        this._publishBrowserStatus('unavailable', { reason: 'browser_start_failed', expected: false });
+        throw err;
+      }
       const launchArgs = [
         '--disable-dev-shm-usage',
         '--disable-gpu',
         ...this._chromiumLaunchArgsForCI(),
       ];
-      this.browser = await pw.chromium.launch({
-        headless: true,
-        args: launchArgs,
-      });
+      try {
+        this.browser = await pw.chromium.launch({
+          headless: !this.headed,
+          args: launchArgs,
+        });
+      } catch (retryError) {
+        this._publishBrowserStatus('unavailable', { reason: 'browser_start_failed', expected: false });
+        throw retryError;
+      }
       // return await pw.chromium.launch({ headless: true });
     }
 
@@ -735,9 +869,22 @@ export class ChromeBrowser {
       contextOptions.storageState = this.storageStatePath;
       this._debugLog('Restoring shared authentication state', { path: this.storageStatePath });
     }
-    this.context = await this.browser.newContext(contextOptions);
-    // this.context = await this.browser.newContext();
-    const first = await this.context.newPage();
+    let first;
+    try {
+      if (process.env.TESTRONAUT_MANAGED_TAKEOVER === '1') {
+        if (!['http://127.0.0.1:9222', 'http://localhost:9222'].includes(this.remoteEndpoint)) throw new Error('Managed takeover requires the isolated loopback browser.');
+        this.context = this.browser.contexts()[0];
+        if (!this.context) throw new Error('Managed browser context is unavailable.');
+        first = this.context.pages()[0];
+        if (!first) throw new Error('Managed browser page is unavailable.');
+      } else {
+        this.context = await this.browser.newContext(contextOptions);
+        first = await this.context.newPage();
+      }
+    } catch (error) {
+      this._publishBrowserStatus('unavailable', { reason: 'context_start_failed', expected: false });
+      throw error;
+    }
     const id = this._addAndFocus(first);
 
     // optional: keep registry in sync if pages are closed elsewhere
@@ -750,10 +897,35 @@ export class ChromeBrowser {
       }
     });
     await first.addStyleTag({ content: `*{animation-duration:.001s!important;transition-duration:.001s!important}` }).catch(() => {});
+    this._installBrowserLifecycleListeners();
+  }
+
+  async _publishLiveView(page = this.page) {
+    if (this._liveViewPublished || !this.liveViewPath || !page || !this.context?.newCDPSession) return null;
+    const cdp = await this.context.newCDPSession(page);
+    const result = await cdp.send('Browserless.liveURL', {
+      interactable: this.liveViewInteractable,
+      resizable: false,
+      showBrowserInterface: false,
+      timeout: 30 * 60 * 1000,
+    });
+    const liveURL = result?.liveURL;
+    if (!liveURL || new URL(liveURL).protocol !== 'https:') {
+      throw new Error('The remote browser did not return a secure live-view URL.');
+    }
+    ensureDir(path.dirname(this.liveViewPath));
+    fs.writeFileSync(this.liveViewPath, JSON.stringify({
+      liveURL,
+      interactable: this.liveViewInteractable,
+      createdAt: new Date().toISOString(),
+    }), { mode: 0o600 });
+    this._liveViewPublished = true;
+    return liveURL;
   }
 
   async navigate({ url, loaderAware = true, loaderSelectors, transientUrlRe }) {
     await this.page.goto(url, { timeout: 30_000, waitUntil: 'domcontentloaded' });
+    await this._publishLiveView(this.page);
     // Cheap global stabilization: make sure DOM is there & form container attached if present
     await this.page.waitForLoadState('domcontentloaded').catch(() => {});
     // If you expect a specific route like /sign-in, you can keep this generic and fast:
@@ -970,12 +1142,19 @@ export class ChromeBrowser {
       }
       throw new Error('No clickable locator became ready');
     }
-    // do the click (standard → hover+click → JS click)
-    try { await chosen.click({ timeout: 3000 }); }
-    catch {
+    const verifyRadio = await prepareRadioVerification(chosen);
+    // do the click (humanized policy → standard → hover+click → JS click)
+    try {
+      const humanized = await this._humanizedClick(chosen);
+      if (!humanized) await chosen.click({ timeout: 3000 });
+    }
+    catch (error) {
+      if (this.pointer?.movement === 'humanized' && this.pointer?.requirement === 'required') throw error;
       try { await chosen.hover({ timeout: 1200 }).catch(()=>{}); await chosen.click({ timeout: 3000 }); }
       catch { await chosen.evaluate(el => el.click()); }
     }
+
+    await verifyRadio();
 
     // cheap settle so screenshots don't catch mid-paint
     if (waitDomReady) await this.page.waitForLoadState('domcontentloaded', { timeout: 3000 }).catch(()=>{});
@@ -1158,45 +1337,18 @@ export class ChromeBrowser {
     // read-only clone that embeds accessible frame documents so selectors and the
     // global output limit apply to the complete snapshot.
     try {
-      html = await this.page.evaluate(() => {
-        const serializeDocument = (doc) => {
-          const clone = doc.documentElement.cloneNode(true);
-          const sourceFrames = Array.from(doc.querySelectorAll('iframe'));
-          const clonedFrames = Array.from(clone.querySelectorAll('iframe'));
-
-          sourceFrames.forEach((sourceFrame, index) => {
-            const clonedFrame = clonedFrames[index];
-            if (!clonedFrame) return;
-            // iframe is a raw-text element in HTML parsers. Use a temporary
-            // custom element so Cheerio parses the embedded controls as markup.
-            const serializedFrame = doc.createElement('testronaut-frame');
-            for (const attribute of Array.from(clonedFrame.attributes)) {
-              serializedFrame.setAttribute(attribute.name, attribute.value);
-            }
-            clonedFrame.replaceWith(serializedFrame);
-            const label = sourceFrame.id || sourceFrame.name || sourceFrame.getAttribute('src') || `frame-${index + 1}`;
-            serializedFrame.setAttribute('data-testronaut-frame', label);
-            try {
-              const childDocument = sourceFrame.contentDocument;
-              if (!childDocument?.documentElement) throw new Error('inaccessible');
-              serializedFrame.setAttribute('data-testronaut-frame-status', 'same-origin');
-              serializedFrame.innerHTML = serializeDocument(childDocument);
-            } catch {
-              serializedFrame.setAttribute('data-testronaut-frame-status', 'cross-origin');
-              serializedFrame.textContent = '[cross-origin frame, content not accessible]';
-            }
-          });
-
-          return clone.outerHTML;
-        };
-        return serializeDocument(document);
-      });
+      html = await this.page.evaluate(serializeDocumentWithFormState);
     } catch {
       // Preserve the main-document snapshot if serialization races a navigation.
     }
 
     // --- 4) Optional DOM reduction/cleanup (your existing steps) ---
     let $ = cheerio.load(html);
+    if (process.env.TESTRONAUT_MANAGED_TAKEOVER === '1') {
+      // Human-entered form values must not enter model transcripts or reports.
+      $('input').removeAttr('value');
+      $('textarea, [contenteditable="true"]').text('');
+    }
 
     // Restore the public marker shape after the HTML parser has materialized
     // the temporary element's descendants.
@@ -1368,7 +1520,9 @@ export class ChromeBrowser {
       if (!await match.isVisible().catch(() => false)) continue;
 
       await match.scrollIntoViewIfNeeded().catch(() => {});
+      const verifyRadio = await prepareRadioVerification(match, timeout);
       await match.click({ timeout });
+      await verifyRadio();
       await this.page.waitForTimeout(500);
       return `clicked text "${text}"`;
     }
@@ -1648,7 +1802,15 @@ export class ChromeBrowser {
         this._debugLog('Saved shared authentication state', { path: this.storageStatePath });
       }
     } finally {
-      await this.browser?.close();
+      if (!this._unexpectedBrowserClosed) this._expectedBrowserClose = true;
+      try {
+        await this.browser?.close();
+      } finally {
+        this._stopBrowserStatusHeartbeat();
+        if (this.browserStatusPath && !this._unexpectedBrowserClosed) {
+          this._publishBrowserStatus('closed', { reason: 'intentional_close', expected: true });
+        }
+      }
     }
   }
 }
@@ -1657,6 +1819,8 @@ export const CHROME_TOOL_MAP = {
   navigate: (b, args) => b.navigate(args),
   reload: (b) => b.reload(),
   fill: (b, args) => b.fill(args),
+  select_option: (b, args) => selectOption(b, args),
+  browser_permission: (b, args) => browserPermission(b, args),
   click: (b, args) => b.click(args),
   press_key: (b, args) => b.press_key(args),
   prepare_dialog_response: (b, args) => b.prepare_dialog_response(args),

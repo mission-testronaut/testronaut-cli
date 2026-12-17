@@ -246,9 +246,9 @@ describe('tokenControl', () => {
   it('warns without truncating when known context usage crosses the threshold', async () => {
     tiktokenMocks.encoding_for_model_impl.mockReturnValue(encMock);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const result = await warnIfContextNearLimit('gpt-5.2', '1234567890', 0.00002);
+    const result = await warnIfContextNearLimit('gpt-6.2-astra', '1234567890', 0.000005);
     expect(result.warned).toBe(true);
-    expect(result.contextWindow).toBe(400000);
+    expect(result.contextWindow).toBe(1050000);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });

@@ -40,9 +40,8 @@ export class OpenAIProvider {
       tools,
     };
 
-    // GPT-5.6 defaults to medium reasoning, but Chat Completions does not
-    // support combining reasoning with function tools. Responses API support
-    // is tracked separately; keep the current tool loop compatible meanwhile.
+    // Some model entries may require a Chat Completions-specific reasoning
+    // override when function tools are present.
     const chatToolReasoningEffort = getOpenAIModel(model)?.chatToolReasoningEffort;
     if (tools?.length && chatToolReasoningEffort) {
       request.reasoning_effort = chatToolReasoningEffort;

@@ -10,10 +10,10 @@ export function resolveJevRoutingConfig(env = process.env, { provider, primaryMo
   const mode = ['shadow', 'live'].includes(rawMode) ? rawMode : 'off';
   const providerKey = String(provider).toLowerCase();
   const familyDefault = {
-    openai: 'gpt-5.6-luna',
+    openai: 'gpt-6-luna',
     gemini: 'gemini-3.5-flash-lite',
-    anthropic: 'claude-haiku-4-5',
-    claude: 'claude-haiku-4-5',
+    anthropic: 'claude-haiku-5-5',
+    claude: 'claude-haiku-5-5',
   }[providerKey] || '';
   const defaultFastModel = primaryModel === familyDefault ? '' : familyDefault;
   return {

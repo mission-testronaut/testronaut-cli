@@ -29,15 +29,22 @@ import 'dotenv/config';
 import fs from 'fs';
 import path from 'path';
 import { redactPasswordInText } from '../core/redaction.js';
-import { loadConfig, enforceTurnBudget, getRetryLimit, getDomListLimit, getAutomaticDomLimit, getResourceGuardConfig, getHumanInputConfig } from '../core/config.js';
+import { loadConfig, enforceTurnBudget, getRetryLimit, getDomListLimit, getAutomaticDomLimit, getResourceGuardConfig, getHumanInputConfig, getPointerConfig } from '../core/config.js';
 import { normalizeTags } from '../core/tags.js';
 import { launchProtocol, unwrapLaunchProtocol } from '../core/launchProtocol.js';
+import { humanActionMetadata } from '../core/humanAction.js';
 
 export { launchProtocol };
+export { classifyHumanAction, humanActionMetadata } from '../core/humanAction.js';
 
 // Check process env for debug toggles (shared helper for tests and CLI).
 const isDebugEnabled = () => {
   const raw = String(process.env.TESTRONAUT_DEBUG || '').trim().toLowerCase();
+  return ['1', 'true', 'yes', 'on'].includes(raw);
+};
+
+const isHeadedEnabled = () => {
+  const raw = String(process.env.TESTRONAUT_HEADED || '').trim().toLowerCase();
   return ['1', 'true', 'yes', 'on'].includes(raw);
 };
 
@@ -63,6 +70,8 @@ export async function runMissions({ preMission, mission, postMission, tags = [],
   const humanInput = getHumanInputConfig(cfg);
   const recoveryPolicy = recovery ?? cfg?.recovery;
   const debugEnabled = isDebugEnabled();
+  const headed = isHeadedEnabled();
+  const pointer = getPointerConfig(cfg, { headed });
   const missionTags = normalizeTags([
     ...normalizeTags(tags),
     ...normalizeTags(cfg?.addTags),
@@ -85,6 +94,12 @@ export async function runMissions({ preMission, mission, postMission, tags = [],
   }
   if (!humanInput.enabled) {
     console.log('👤 Human-in-the-loop input tool disabled for this run.');
+  }
+  if (headed) {
+    console.log('👀 Head mode enabled: the browser will stay visible while the agent works.');
+  }
+  if (pointer.movement === 'humanized') {
+    console.log(`🖱️ Humanized pointer movement ${pointer.requirement === 'required' ? 'required' : 'preferred'} for this run.`);
   }
   if (debugEnabled) {
     const cfgDomRaw = cfg?.dom?.listItemLimit ?? cfg?.dom?.listLimit ?? cfg?.domListLimit;
@@ -225,8 +240,25 @@ export async function runMissions({ preMission, mission, postMission, tags = [],
       automaticDomLimit: automaticDomLimitInfo.value,
       storageStatePath: process.env.TESTRONAUT_STORAGE_STATE_PATH,
       debug: debugEnabled,
+      ...(headed ? { headed: true } : {}),
+      ...(process.env.TESTRONAUT_BROWSER_WS_ENDPOINT ? { remoteEndpoint: process.env.TESTRONAUT_BROWSER_WS_ENDPOINT } : {}),
+      ...(process.env.TESTRONAUT_LIVE_VIEW_PATH ? {
+        liveViewPath: process.env.TESTRONAUT_LIVE_VIEW_PATH,
+        liveViewInteractable: String(process.env.TESTRONAUT_LIVE_VIEW_INTERACTABLE || '').toLowerCase() === 'true',
+      } : {}),
+      ...(process.env.TESTRONAUT_BROWSER_STATUS_PATH ? {
+        browserStatusPath: process.env.TESTRONAUT_BROWSER_STATUS_PATH,
+        browserStatusHeartbeatMs: Number(process.env.TESTRONAUT_BROWSER_STATUS_HEARTBEAT_MS) || undefined,
+      } : {}),
       resourceGuard,
       humanInput,
+      ...(pointer.movement === 'humanized' ? {
+        pointer: {
+          ...pointer,
+          apiBase: process.env.TESTRONAUT_API_BASE_EFFECTIVE || process.env.TESTRONAUT_API_BASE,
+          sessionToken: process.env.TESTRONAUT_SESSION_TOKEN || cfg?.sessionToken,
+        },
+      } : {}),
       recovery: recoveryPolicy,
     }
   );
@@ -238,17 +270,28 @@ export async function runMissions({ preMission, mission, postMission, tags = [],
   for (const result of success) {
     result.tags = result.submissionType === 'mission' ? missionTags : [];
     const terminalResult = result.steps?.at(-1)?.result || '';
+    const resultTrace = (result.steps || []).flatMap(step => [step?.result, ...(step?.events || [])]).filter(Boolean).join('\n');
     // Preserve compatibility with older/custom agents that communicate the
     // terminal verdict through step text but return an inconsistent status.
-    if (/\bfailure\b|mission incomplete/i.test(terminalResult)) {
+    // A completed live handoff can leave historical markers in plan/events.
+    // Modern assisted results already carry their final structured status.
+    const humanAction = result.humanAssisted ? null : humanActionMetadata(resultTrace || terminalResult, { storageStatePath: process.env.TESTRONAUT_STORAGE_STATE_PATH });
+    if (humanAction) {
+      result.status = 'human_action_required';
+      result.humanAction = humanAction;
+      result.verification = 'human_action_required';
+    } else if (/\bfailure\b|mission incomplete/i.test(terminalResult)) {
       result.status = 'failed';
     }
   }
 
   const failed = success.some(result => result.status === 'failed');
+  const humanActionRequired = success.some(result => result.status === 'human_action_required');
   const recovered = success.some(result => result.status === 'recovered');
   const limitedEvidence = success.some(result => result.verification === 'limited_evidence');
-  console.log(failed
+  console.log(humanActionRequired
+    ? '\n👤 Mission paused for human action.'
+    : failed
     ? '\n❌ Mission incomplete.'
     : limitedEvidence
       ? recovered
@@ -261,4 +304,4 @@ export async function runMissions({ preMission, mission, postMission, tags = [],
 }
 
 // Exposed for unit tests.
-export const __test__ = { isDebugEnabled, formatListLimit };
+export const __test__ = { isDebugEnabled, isHeadedEnabled, formatListLimit };

@@ -3,14 +3,14 @@ import { defaultRateLimitConfig, getFallbackTPM } from '../../tools/rateLimitDef
 
 describe('rateLimitDefaults', () => {
   it.each([
-    ['openai', 'gpt-5.6', 500000],
-    ['openai', 'gpt-5.6-luna', 500000],
+    ['openai', 'gpt-6.2-astra', 500000],
+    ['openai', 'gpt-6-luna', 500000],
     ['openai', 'gpt-5.4-nano', 200000],
     ['openai', 'gpt-5-mini', 240000],
-    ['gemini', 'gemini-2.5-pro', 120000],
-    ['gemini', 'gemini-2.5-flash', 300000],
-    ['anthropic', 'claude-sonnet-5', 80000],
-    ['claude', 'claude-haiku-4-5', 100000],
+    ['gemini', 'gemini-4-hydrogen', 300000],
+    ['gemini', 'gemini-3.8-flash', 300000],
+    ['anthropic', 'claude-sonnet-5-5', 80000],
+    ['claude', 'claude-haiku-5-5', 100000],
   ])('resolves %s/%s to %i TPM', (provider, model, expected) => {
     expect(getFallbackTPM(provider, model)).toBe(expected);
   });

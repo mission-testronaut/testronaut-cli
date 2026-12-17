@@ -2,6 +2,13 @@ import { describe, it, expect } from 'vitest';
 import toolsSchema from '../../tools/toolSchema.js';
 
 describe('tools/toolSchema', () => {
+  it('exposes native permission decisions separately from JavaScript dialogs', () => {
+    const entry = toolsSchema.find(tool => tool.function.name === 'browser_permission');
+    expect(entry.function.parameters.required).toEqual(['permission', 'action']);
+    expect(entry.function.parameters.properties.action.enum).toEqual(['inspect', 'allow', 'deny', 'reset']);
+    expect(entry.function.parameters.properties.permission.enum).toContain('geolocation');
+    expect(entry.function.parameters.properties.geolocation.required).toEqual(['latitude', 'longitude']);
+  });
   it('does not advertise the unimplemented get_dom_chunk tool', () => {
     expect(toolsSchema.map(tool => tool.function.name)).not.toContain('get_dom_chunk');
   });

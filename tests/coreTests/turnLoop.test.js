@@ -1,5 +1,8 @@
 // tests/turnLoopTests/turnLoop.test.js
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 // ─────────────────────────────────────────────
 // Hoisted shared state (visible to mock factories)
@@ -13,6 +16,7 @@ const { shared } = vi.hoisted(() => {
       // Browser tool spies available to the chromeBrowser mock
       chromeToolSpies: {
         fill: vi.fn(async () => 'filled'),
+        request_human_input: vi.fn(async () => ({ value: '1', browserControlReturned: true })),
         click_text: vi.fn(async () => JSON.stringify({ ok: true, clicked: 'Hello' })),
         get_dom: vi.fn(async () => '<html>dom</html>'),
         screenshot: vi.fn(async () =>
@@ -129,6 +133,100 @@ function baseMessages() {
 describe('turnLoop', () => {
   let browser;
 
+  it('passes a human selection to the next reasoning turn', async () => {
+    const answer = { ok: true, humanInputProvided: true, codeType: 'choice', value: '10' };
+    shared.chromeToolSpies.request_human_input.mockResolvedValueOnce(answer);
+    shared.chatMock.mockResolvedValueOnce({ message: { role: 'assistant', tool_calls: [
+      { id: 'rating', function: { name: 'request_human_input', arguments: '{"prompt":"Rate the cashier","codeType":"choice"}' } },
+    ] } }).mockImplementationOnce(async ({ messages }) => {
+      const response = messages.find(message => message.role === 'tool' && message.tool_call_id === 'rating');
+      expect(JSON.parse(response.content)).toMatchObject(answer);
+      return { message: { role: 'assistant', content: 'FINAL SUCCESS: Rating received.' } };
+    });
+    await turnLoop(browser, baseMessages(), 2);
+    expect(shared.chatMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits for a local human handoff before asking the model to continue', async () => {
+    const { LocalHumanControl } = await import('../../core/localHumanControl.js');
+    const { PassThrough } = await import('node:stream');
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const localControl = new LocalHumanControl({ input, output });
+    localControl.start();
+    shared.chatMock.mockResolvedValueOnce({ message: { role: 'assistant', content: 'HUMAN_ACTION_REQUIRED[captcha]: Synthetic checkpoint' } })
+      .mockResolvedValue({ message: { role: 'assistant', content: 'FINAL SUCCESS: Human changed the page.' } });
+    const running = turnLoop(browser, baseMessages(), 3, 0, 0, {}, { localControl });
+    try {
+      await vi.waitFor(() => expect(localControl.state).toBe('paused'));
+      expect(shared.chatMock).toHaveBeenCalledTimes(1);
+      expect(shared.chromeToolSpies.fill).not.toHaveBeenCalled();
+      input.write('resume\n');
+      const result = await running;
+      expect(result.success).toBe(true);
+      expect(localControl.history[0].outcome).toBe('returned');
+      expect(shared.chromeToolSpies.get_dom).toHaveBeenCalled();
+    } finally { localControl.close(); }
+  });
+
+  it('discards a model response when takeover was requested during reasoning', async () => {
+    let checks = 0;
+    const localControl = { checkpoint: vi.fn(async () => ({ resumed: ++checks === 2 })) };
+    shared.chatMock.mockResolvedValueOnce({ message: { role: 'assistant', tool_calls: [
+      { id: 'stale', function: { name: 'fill', arguments: '{"selector":"#old","text":"stale"}' } },
+    ] } }).mockResolvedValue({ message: { role: 'assistant', content: 'FINAL SUCCESS: Rechecked.' } });
+    await turnLoop(browser, baseMessages(), 3, 0, 0, {}, { localControl });
+    expect(shared.chromeToolSpies.fill).not.toHaveBeenCalled();
+    expect(shared.chromeToolSpies.get_dom).toHaveBeenCalled();
+  });
+
+  it('discards remaining actions planned before a human changed the browser', async () => {
+    shared.chatMock.mockResolvedValueOnce({ message: { role: 'assistant', tool_calls: [
+      { id: 'human', function: { name: 'request_human_input', arguments: '{"prompt":"Continue"}' } },
+      { id: 'stale', function: { name: 'fill', arguments: '{"selector":"#old","text":"stale"}' } },
+    ] } }).mockResolvedValue({ message: { role: 'assistant', content: 'FINAL SUCCESS: Page rechecked.' } });
+    await turnLoop(browser, baseMessages(), 2);
+    expect(shared.chromeToolSpies.fill).not.toHaveBeenCalled();
+  });
+
+  it('refreshes the page before reasoning after takeover between tool calls', async () => {
+    let checks = 0;
+    const localControl = { checkpoint: vi.fn(async () => ({ resumed: ++checks === 3 })) };
+    shared.chatMock.mockResolvedValueOnce({ message: { role: 'assistant', tool_calls: [
+      { id: 'stale', function: { name: 'fill', arguments: '{"selector":"#old","text":"stale"}' } },
+    ] } }).mockImplementationOnce(async () => {
+      expect(shared.chromeToolSpies.get_dom).toHaveBeenCalled();
+      return { message: { role: 'assistant', content: 'FINAL SUCCESS: Rechecked.' } };
+    });
+    await turnLoop(browser, baseMessages(), 3, 0, 0, {}, { localControl });
+    expect(shared.chromeToolSpies.fill).not.toHaveBeenCalled();
+  });
+
+  it('loads changed host context before the next reasoning turn', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'testronaut-context-'));
+    const file = path.join(directory, 'context.json');
+    const previous = process.env.TESTRONAUT_CONTEXT_PATH;
+    process.env.TESTRONAUT_CONTEXT_PATH = file;
+    fs.writeFileSync(file, JSON.stringify({ profile: { fullName: 'Updated Name' } }));
+    let call = 0;
+    shared.chatMock.mockImplementation(async ({ messages }) => {
+      call++;
+      if (call === 1) {
+        expect(messages.at(-1).content).toContain('Updated Name');
+        fs.writeFileSync(file, JSON.stringify({ profile: { fullName: 'Latest Name' } }));
+        return { message: { role: 'assistant', tool_calls: [{ id: 'dom', function: { name: 'get_dom', arguments: '{}' } }] } };
+      }
+      expect(messages.at(-1).content).toContain('Latest Name');
+      return { message: { role: 'assistant', content: 'FINAL SUCCESS: Updated data used.' } };
+    });
+    try { await turnLoop(browser, baseMessages(), 2); expect(call).toBe(2); }
+    finally {
+      if (previous === undefined) delete process.env.TESTRONAUT_CONTEXT_PATH;
+      else process.env.TESTRONAUT_CONTEXT_PATH = previous;
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   beforeEach(() => {
     delete process.env.TESTRONAUT_SCREENSHOTS;
     delete process.env.TESTRONAUT_JEV_SHADOW;
@@ -181,6 +279,30 @@ describe('turnLoop', () => {
 
     expect(shared.chromeToolSpies.click_text).not.toHaveBeenCalled();
     expect(shared.chromeToolSpies.get_dom).not.toHaveBeenCalled();
+  });
+
+  it('stops immediately when a human-action marker appears in model output', async () => {
+    shared.chatMock.mockResolvedValueOnce({
+      message: {
+        role: 'assistant',
+        content: 'HUMAN_ACTION_REQUIRED[bot_check]: Complete the controlled checkpoint.',
+      },
+      usage: { total_tokens: 12 },
+      headers: {},
+    });
+
+    const result = await turnLoop(browser, baseMessages(), 20, 0, 0, {}, {
+      steps: [],
+      missionName: 'human handoff',
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.humanAction).toMatchObject({
+      category: 'bot_check',
+      reason: 'Complete the controlled checkpoint.',
+    });
+    expect(result.steps).toHaveLength(1);
+    expect(shared.chatMock).toHaveBeenCalledTimes(1);
   });
 
   it('reports browser-native dialog appearance and response to the model and mission step', async () => {

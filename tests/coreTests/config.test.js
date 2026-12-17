@@ -16,6 +16,7 @@ import {
   getAutomaticDomLimit,
   getResourceGuardConfig,
   getHumanInputConfig,
+  getPointerConfig,
 } from '../../core/config.js';
 
 describe('core/config', () => {
@@ -23,6 +24,22 @@ describe('core/config', () => {
     vi.resetAllMocks();
     delete process.env.STRICT_LIMITS;
     delete process.env.TESTRONAUT_AUTO_DOM_LIMIT;
+    delete process.env.TESTRONAUT_POINTER_MOVEMENT;
+    delete process.env.TESTRONAUT_POINTER_REQUIREMENT;
+  });
+
+  describe('getPointerConfig', () => {
+    it('prefers humanized movement in headed mode and direct movement otherwise', () => {
+      expect(getPointerConfig({}, { headed: true })).toMatchObject({ movement: 'humanized', requirement: 'preferred' });
+      expect(getPointerConfig({}, { headed: false })).toMatchObject({ movement: 'direct', requirement: 'preferred' });
+    });
+
+    it('supports required humanized movement from config and env overrides', () => {
+      expect(getPointerConfig({ pointer: { movement: 'humanized', requirement: 'required' } }))
+        .toMatchObject({ movement: 'humanized', requirement: 'required', source: 'config' });
+      process.env.TESTRONAUT_POINTER_MOVEMENT = 'direct';
+      expect(getPointerConfig({ pointer: { movement: 'humanized' } })).toMatchObject({ movement: 'direct', source: 'env' });
+    });
   });
 
   describe('getAutomaticDomLimit', () => {

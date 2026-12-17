@@ -14,10 +14,11 @@ vi.mock('../../core/config.js', () => ({
   getAutomaticDomLimit: vi.fn(),
   getResourceGuardConfig: vi.fn(),
   getHumanInputConfig: vi.fn(),
+  getPointerConfig: vi.fn(),
 }));
 
 import { runAgent } from '../../core/agent.js';
-import { loadConfig, enforceTurnBudget, getRetryLimit, getDomListLimit, getAutomaticDomLimit, getResourceGuardConfig, getHumanInputConfig } from '../../core/config.js';
+import { loadConfig, enforceTurnBudget, getRetryLimit, getDomListLimit, getAutomaticDomLimit, getResourceGuardConfig, getHumanInputConfig, getPointerConfig } from '../../core/config.js';
 
 // Adjust the import path if your file lives elsewhere
 import { runMissions, launchProtocol, __test__ as testronautInternals } from '../../runner/testronaut.js';
@@ -33,6 +34,7 @@ describe('cli/testronaut.runMissions (with enforceTurnBudget)', () => {
     getAutomaticDomLimit.mockReturnValue({ value: 15000, source: 'default', clamped: false });
     getResourceGuardConfig.mockReturnValue({ enabled: true, hrefIncludes: ['/document/'], dataTypes: ['document'] });
     getHumanInputConfig.mockReturnValue({ enabled: true, timeoutSeconds: 60, source: { enabled: 'default', timeout: 'default' }, clamped: false });
+    getPointerConfig.mockReturnValue({ movement: 'direct', requirement: 'preferred', source: 'default' });
   });
 
   it('passes effectiveMax to runAgent and logs any notes', async () => {
@@ -64,6 +66,22 @@ describe('cli/testronaut.runMissions (with enforceTurnBudget)', () => {
     );
 
     warn.mockRestore();
+    log.mockRestore();
+  });
+
+  it('forwards the opt-in browser lifecycle status channel', async () => {
+    loadConfig.mockResolvedValue({ maxTurns: 20 });
+    enforceTurnBudget.mockReturnValue({ effectiveMax: 20, limits: {}, notes: [] });
+    process.env.TESTRONAUT_BROWSER_STATUS_PATH = '/tmp/browser-status.json';
+    process.env.TESTRONAUT_BROWSER_STATUS_HEARTBEAT_MS = '1500';
+    runAgent.mockResolvedValue([{ steps: [{ result: 'SUCCESS' }], status: 'passed' }]);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await runMissions({ mission: 'Check lifecycle' }, 'Lifecycle');
+
+    expect(runAgent.mock.calls[0][4]).toMatchObject({
+      browserStatusPath: '/tmp/browser-status.json', browserStatusHeartbeatMs: 1500,
+    });
     log.mockRestore();
   });
 
@@ -173,6 +191,35 @@ describe('cli/testronaut.runMissions (with enforceTurnBudget)', () => {
     const res = await runMissions({ mission: 'Will fail' }, 'Status');
     expect(res[0].status).toBe('failed');
 
+    log.mockRestore();
+  });
+
+  it('does not reinterpret a completed live handoff as an outstanding request', async () => {
+    loadConfig.mockResolvedValue({});
+    enforceTurnBudget.mockReturnValue({ effectiveMax: 20, limits: {}, notes: [], strict: false });
+    runAgent.mockResolvedValue([{ status: 'passed', humanAssisted: true, steps: [
+      { result: 'Human intervention completed', events: ['HUMAN_ACTION_REQUIRED[captcha]: Synthetic checkpoint'] },
+      { result: 'SUCCESS: completed' },
+    ] }]);
+    const results = await runMissions({ mission: 'Test fixture' }, 'Assisted');
+    expect(results[0].status).toBe('passed');
+    expect(results[0].humanAction).toBeUndefined();
+  });
+
+  it('returns a structured human handoff for bot protection', async () => {
+    loadConfig.mockResolvedValue({});
+    enforceTurnBudget.mockReturnValue({ effectiveMax: 20, limits: {}, notes: [], strict: false });
+    process.env.TESTRONAUT_STORAGE_STATE_PATH = '/tmp/mission-state.json';
+    runAgent.mockResolvedValue([{ steps: [{ result: 'HUMAN_ACTION_REQUIRED[bot_check]: Complete the browser check.' }], status: 'failed' }]);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    const result = await runMissions({ mission: 'Open protected page' }, 'Handoff');
+
+    expect(result[0]).toMatchObject({
+      status: 'human_action_required',
+      humanAction: { category: 'bot_check', resumable: true, resume: { available: true, strategy: 'playwright_storage_state' } },
+    });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('paused for human action'));
     log.mockRestore();
   });
 

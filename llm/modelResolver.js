@@ -9,7 +9,7 @@
  *   1) Env: TESTRONAUT_PROVIDER / TESTRONAUT_MODEL
  *   2) Config file (provider + model)
  *   3) Legacy config (model === "openai", no provider)
- *   4) Default: { provider: "openai", model: "gpt-5.6" }
+ *   4) Default: the current OpenAI default model
  *
  * Related tests: tests/llmTests/modelResolver.test.js
  * Used by: core/turnLoop.js, llm/llmFactory.js

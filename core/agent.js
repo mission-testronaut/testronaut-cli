@@ -23,12 +23,15 @@
  */
 
 import 'dotenv/config';
+import { createLocalHumanControl, HumanControlStopped } from './localHumanControl.js';
+import { createManagedHumanControl } from './managedHumanControl.js';
 import { ChromeBrowser } from '../tools/chromeBrowser.js';
 import { turnLoop } from './turnLoop.js';
 import { applyGroundControlUpdate, createEmptyGroundControl, summarizeGroundControlForPrompt } from '../tools/contextControl.js';
 import fs from 'fs';
 import path from 'path';
 import { hasCompletedLaunchProtocol, markLaunchProtocolCompleted } from './launchProtocol.js';
+import { holdBrowserOpenForReview } from './externalControl.js';
 
 /**
  * Execute goals with a browser agent.
@@ -37,21 +40,31 @@ import { hasCompletedLaunchProtocol, markLaunchProtocolCompleted } from './launc
  * @param {string} missionName
  * @param {number} [maxTurns=20] - upper bound for turnLoop per goal
  * @param {number} [retryLimit]
- * @param {{ domListLimit?: number|typeof Infinity, automaticDomLimit?: number, storageStatePath?: string, debug?: boolean, resourceGuard?: { enabled:boolean, hrefIncludes:string[], dataTypes:string[] }, humanInput?: { enabled:boolean, timeoutSeconds:number }, recovery?: { permitted?: string[] } }} [opts]
+ * @param {{ domListLimit?: number|typeof Infinity, automaticDomLimit?: number, storageStatePath?: string, debug?: boolean, headed?: boolean, remoteEndpoint?: string, liveViewPath?: string, liveViewInteractable?: boolean, browserStatusPath?: string, browserStatusHeartbeatMs?: number, resourceGuard?: { enabled:boolean, hrefIncludes:string[], dataTypes:string[] }, humanInput?: { enabled:boolean, timeoutSeconds:number }, pointer?: object, recovery?: { permitted?: string[] } }} [opts]
  * @returns {Promise<Array<{missionName:string, submissionType:string, submissionName:string|null, status:'passed'|'recovered'|'failed', steps:any[], startTime:number, endTime:number}>>}
  */
 export async function runAgent(goals, missionName, maxTurns = 20, retryLimit, opts = {}) {
   const browser = new ChromeBrowser({
     domListLimit: opts.domListLimit,
     debug: opts.debug,
+    headed: opts.headed,
     resourceGuard: opts.resourceGuard,
     storageStatePath: opts.storageStatePath,
+    remoteEndpoint: opts.remoteEndpoint,
+    liveViewPath: opts.liveViewPath,
+    liveViewInteractable: opts.liveViewInteractable,
+    browserStatusPath: opts.browserStatusPath,
+    browserStatusHeartbeatMs: opts.browserStatusHeartbeatMs,
+    pointer: opts.pointer,
   });
+  const localControl = createManagedHumanControl({ ...opts, inspect: () => browser.get_dom({ limit: 15000 }) }) || createLocalHumanControl(opts);
   await browser.start();
   let result;
+  const missionResults = [];
 
   try {
-    const missionResults = [];
+    if (localControl) localControl.missionName = missionName;
+    localControl?.start();
     const tmpDir = path.resolve(process.cwd(), 'missions/tmp');
     fs.mkdirSync(tmpDir, { recursive: true });
 
@@ -60,6 +73,7 @@ export async function runAgent(goals, missionName, maxTurns = 20, retryLimit, op
 
     for (const goal of goals) {
       const goalStartTime = Date.now();
+      const interventionStart = localControl?.history.length || 0;
       const telemetryStart = groundControl.telemetry.length;
       const recoveryStart = groundControl.recoveries.length;
       const steps = [];
@@ -150,6 +164,7 @@ You are an autonomous web agent piloting a browser for end-to-end testing.
 
 Core behavior:
 - Use function calls to complete the user's goal.
+- Use select_option for native HTML dropdowns with an exact visible label or value. Select dependent parent fields first, then inspect the child options and verify their selected values.
 - If you are unsure of selectors for inputs or buttons, call 'get_dom' to retrieve page HTML,
   analyze it, then choose selectors based on labels, names, types, and placeholder values.
 - If you want to click a button labeled "Sign out", prefer:
@@ -160,6 +175,16 @@ Core behavior:
 
 After completing the goal, respond with a final plain-text message starting with
 either "SUCCESS:" or "FAILURE:" followed by a short explanation.
+
+Human handoff:
+- Never solve, bypass, or weaken CAPTCHA, bot detection, access controls, authentication, or eligibility checks.
+- If progress requires a human to complete a challenge or sign in, ${localControl
+  ? 'report HUMAN_ACTION_REQUIRED[category]: reason. The local controller will pause this run for the human and require explicit handback. After handback, inspect the current page and continue only within the original mission scope.'
+  : process.env.TESTRONAUT_HUMAN_INPUT_TRANSPORT === 'ipc' && opts.humanInput?.enabled !== false
+  ? 'use request_human_input with codeType "browser_handoff" and the host mission\'s handoff prompt. The human performs the step; after they return, re-inspect the page. If live handoff is unavailable or times out, respond exactly with "HUMAN_ACTION_REQUIRED[category]: reason".'
+  : 'stop safely and respond exactly with "HUMAN_ACTION_REQUIRED[category]: reason".'}
+- Allowed categories are bot_check, captcha, authentication, verification, eligibility, and other.
+- Do not label an expired offer, invalid receipt, or ordinary application failure as human action required.
 
 ──── Ground Control (persistent mission state) ────
 You also have special tools to manage a compact, non-pruned state called "Ground Control".
@@ -227,6 +252,12 @@ JavaScript dialogs:
 - Browser-native alert, confirm, prompt, and beforeunload dialogs block their triggering action.
 - When a mission requires a particular response, call prepare_dialog_response immediately before the click, reload, or navigation that opens it. Specify the expected type, accept/dismiss decision, and an exact or partial message when known; provide input only when accepting a prompt.
 - Prepared responses are one-time and expire. Unexpected dialogs are dismissed fail-closed and reported to you and the mission report. Never assume an unexpected dialog was accepted.
+
+Browser permission prompts:
+- Chrome location, notification, camera, and microphone prompts are browser UI, outside the page DOM. prepare_dialog_response does not handle them; use browser_permission to inspect, allow, deny, or reset the permission for the current site.
+- Deny optional permission requests when the mission does not need that capability. Grant a permission only when the mission explicitly authorizes it. If a required decision is unspecified, ask the human.
+- Allow geolocation only with explicitly supplied test coordinates. Never infer the user's location, share the browser host's location, or invent coordinates to bypass a geographic restriction.
+- Permission overrides affect subsequent requests. An already-open prompt may keep the site waiting until a reload. When reloading is authorized, browser_permission with reload:true changes the decision and reloads; otherwise change the permission without reloading and ask the human if needed. Record a reload recovery when applicable. Re-inspect the page afterward; permission state alone does not prove the site continued.
       `.trim();
 
       const permittedRecoveries = Array.isArray(opts.recovery?.permitted)
@@ -268,34 +299,40 @@ JavaScript dialogs:
       ];
 
       // Run the turn loop for this goal
-      result = await turnLoop(
-        browser,
-        messages,
-        maxTurns,
-        0,    // currentTurn
-        0,    // retryCount
-        null, // currentStep
-        {
-          steps,
-          stepsArchive,
-          missionName,
-          goal: userContent,
-          retryLimit, 
-          groundControl,
-          resourceGuard: opts.resourceGuard,
-          humanInput: opts.humanInput,
-          automaticDomLimit: opts.automaticDomLimit,
-          onStep: (s) => {
-            // Append each step as a JSON line
-            try {
-              fs.appendFileSync(stepFile, JSON.stringify(s) + '\n');
-              // Keep memory in check: retain only the last ~20 steps in RAM
-              if (steps.length > 20) steps.splice(0, steps.length - 20);
-              stepsArchive.push(s);
-            } catch {} // best-effort; don’t crash the agent
+      try {
+        result = await turnLoop(
+          browser,
+          messages,
+          maxTurns,
+          0,    // currentTurn
+          0,    // retryCount
+          null, // currentStep
+          {
+            steps,
+            localControl,
+            stepsArchive,
+            missionName,
+            goal: userContent,
+            retryLimit,
+            groundControl,
+            resourceGuard: opts.resourceGuard,
+            humanInput: opts.humanInput,
+            automaticDomLimit: opts.automaticDomLimit,
+            onStep: (s) => {
+              // Append each step as a JSON line
+              try {
+                fs.appendFileSync(stepFile, JSON.stringify(s) + '\n');
+                // Keep memory in check: retain only the last ~20 steps in RAM
+                if (steps.length > 20) steps.splice(0, steps.length - 20);
+                stepsArchive.push(s);
+              } catch {} // best-effort; don’t crash the agent
+            }
           }
-        }
-      );
+        );
+      } catch (error) {
+        if (!(error instanceof HumanControlStopped)) throw error;
+        result = { success: false, humanAction: error.humanAction, finalMessage: error.message };
+      }
 
       function dedupeSteps(steps) {
         const copy = [...steps];
@@ -316,15 +353,19 @@ JavaScript dialogs:
       const disallowedRecoveries = permittedRecoveries === null
         ? []
         : recoveries.filter(recovery => !permittedRecoveries.includes(recovery.action));
+      const humanAction = result?.humanAction || null;
       const succeeded = Boolean(result?.success) && disallowedRecoveries.length === 0;
       missionResults.push({
         missionName,
         submissionType: goal.submissionType || goal.label,
         submissionName: goal.submissionName || null,
-        status: succeeded ? (recoveries.length ? 'recovered' : 'passed') : 'failed',
-        verification: succeeded
+        status: humanAction ? 'human_action_required' : succeeded ? (recoveries.length ? 'recovered' : 'passed') : 'failed',
+        ...(localControl ? { humanAssisted: localControl.history.length > interventionStart, interventions: localControl.history.slice(interventionStart) } : {}),
+        finalMessage: result?.finalMessage || '',
+        verification: humanAction ? 'human_action_required' : succeeded
           ? (result?.completedBy === 'jev_gate' ? 'verified' : result?.evidenceRecorded ? 'evidence_recorded' : 'limited_evidence')
           : 'failed',
+        ...(humanAction ? { humanAction } : {}),
         ...(result?.evidenceSources?.length ? { evidenceSources: result.evidenceSources } : {}),
         steps: JSON.parse(JSON.stringify(compact)), // last 20 (by memory design)
         stepFile, // full history is in this JSONL (one step per line)
@@ -353,6 +394,13 @@ JavaScript dialogs:
       : '✅ Mission accomplished.\n');
     return missionResults;
   } finally {
+    await localControl?.close({ completed: missionResults.length > 0 && missionResults.every(mission => ['passed', 'recovered'].includes(mission.status)) });
+    // A mission-level human question must be returned to the caller immediately.
+    // Holding the browser here would delay publication of the question until the
+    // review timeout expires.
+    if (missionResults.length > 0 && missionResults.every(mission => ['passed', 'recovered'].includes(mission.status)) && !/HUMAN_INPUT_REQUIRED/i.test(result?.finalMessage || '')) {
+      await holdBrowserOpenForReview();
+    }
     await browser.close();
   }
 }

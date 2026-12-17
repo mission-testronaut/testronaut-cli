@@ -15,10 +15,16 @@ vi.mock('../../core/turnLoop.js', () => ({
   turnLoop: vi.fn(),
 }));
 
+vi.mock('../../core/externalControl.js', () => ({
+  holdBrowserOpenForReview: vi.fn(),
+}));
+
 import { ChromeBrowser } from '../../tools/chromeBrowser.js';
 import { turnLoop } from '../../core/turnLoop.js';
+import * as localHumanControl from '../../core/localHumanControl.js';
 import { runAgent } from '../../core/agent.js';
 import { resetLaunchProtocols } from '../../core/launchProtocol.js';
+import { holdBrowserOpenForReview } from '../../core/externalControl.js';
 
 let startSpy, closeSpy;
 
@@ -37,6 +43,23 @@ describe('core/agent.runAgent', () => {
     closeSpy.mockRestore();
   });
 
+  it.each(['returned', 'timed_out'])('reports local intervention %s and closes its browser', async outcome => {
+    const controller = { history: [], start: vi.fn(), close: vi.fn() };
+    const spy = vi.spyOn(localHumanControl, 'createLocalHumanControl').mockReturnValue(controller);
+    turnLoop.mockImplementationOnce(async () => {
+      controller.history.push({ category: 'captcha', reason: 'Fixture', outcome, durationMs: 100 });
+      if (outcome !== 'returned') throw new localHumanControl.HumanControlStopped(outcome);
+      return { success: true };
+    });
+    try {
+      const results = await runAgent([{ goal: 'Test fixture' }], 'Local takeover');
+      expect(results[0]).toMatchObject({ humanAssisted: true, interventions: [{ outcome }],
+        status: outcome === 'returned' ? 'passed' : 'human_action_required' });
+      expect(controller.close).toHaveBeenCalledOnce();
+      expect(closeSpy).toHaveBeenCalledOnce();
+    } finally { spy.mockRestore(); }
+  });
+
   it('runs all goals and returns missionResults (all passed)', async () => {
     turnLoop
       .mockResolvedValueOnce({ success: true })
@@ -52,6 +75,7 @@ describe('core/agent.runAgent', () => {
     // Browser lifecycle
     expect(startSpy).toHaveBeenCalledTimes(1);
     expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(holdBrowserOpenForReview).toHaveBeenCalledTimes(1);
 
     // turnLoop called once per goal and receives maxTurns
     expect(turnLoop).toHaveBeenCalledTimes(2);
@@ -80,6 +104,19 @@ describe('core/agent.runAgent', () => {
     expect(turnLoop).toHaveBeenCalledTimes(1);
     expect(res).toHaveLength(1);
     expect(res[0].status).toBe('failed');
+    expect(holdBrowserOpenForReview).not.toHaveBeenCalled();
+  });
+
+  it('returns a mission-level human question without waiting for browser review', async () => {
+    turnLoop.mockResolvedValueOnce({
+      success: false,
+      finalMessage: 'FAILURE: HUMAN_INPUT_REQUIRED[CHOICE]: How was the visit? | OPTIONS: Good || Poor',
+    });
+
+    await runAgent([{ goal: 'Ask when feedback is missing' }], 'Question Mission', 7);
+
+    expect(holdBrowserOpenForReview).not.toHaveBeenCalled();
+    expect(closeSpy).toHaveBeenCalledTimes(1);
   });
 
   it('coerces non-string goal to string for the user message', async () => {

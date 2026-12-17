@@ -33,4 +33,12 @@ describe('terminal UI', () => {
     expect(shouldUseColor({ isTTY: true }, { NO_COLOR: '' })).toBe(false);
     expect(shouldUseColor({ isTTY: false }, {})).toBe(false);
   });
+
+  it('treats human action as needing review without counting it as failure', () => {
+    const target = capture();
+    const ui = createTerminalUi({ stream: target.stream, color: false });
+    ui.summary({ totalMissions: 1, humanActionRequired: 1, failed: 0 });
+    expect(target.read()).toContain('MISSION NEEDS REVIEW');
+    expect(target.read()).toContain('1 human action');
+  });
 });

@@ -81,6 +81,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Install Chromium for dropdown regression tests
+        run: npx playwright install --with-deps chromium
+
       - name: Run automated test suite
         run: npm test
 

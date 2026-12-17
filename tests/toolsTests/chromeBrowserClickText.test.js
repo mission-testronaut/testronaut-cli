@@ -10,6 +10,7 @@ describe('ChromeBrowser.click_text', () => {
       isVisible: vi.fn().mockResolvedValue(true),
       scrollIntoViewIfNeeded: vi.fn().mockResolvedValue(undefined),
       click: vi.fn().mockResolvedValue(undefined),
+      evaluateHandle: vi.fn().mockResolvedValue({ asElement: () => null, dispose: vi.fn() }),
     };
     const matches = {
       count: vi.fn().mockResolvedValue(2),

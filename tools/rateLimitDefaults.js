@@ -1,4 +1,5 @@
 const MODEL_LIMITS = [
+  { provider: 'openai', test: /^gpt-6(\.|-|$)/i, tpm: 500000 },
   { provider: 'openai', test: /^gpt-5\.6(-|$)/i, tpm: 500000 },
   { provider: 'openai', test: /^gpt-5\.5(-|$)/i, tpm: 500000 },
   { provider: 'openai', test: /^gpt-5\.4-nano(-|$)/i, tpm: 200000 },
@@ -14,6 +15,8 @@ const MODEL_LIMITS = [
   { provider: 'openai', test: /^o4-mini(-|$)/i, tpm: 600000 },
   { provider: 'openai', test: /^gpt-4(-|$)/i, tpm: 150000 },
   { provider: 'openai', test: /^gpt-3\.5(-|$)/i, tpm: 600000 },
+  { provider: 'gemini', test: /^gemini-4(-|$)/i, tpm: 300000 },
+  { provider: 'gemini', test: /^gemini-3(\.|-|$)/i, tpm: 300000 },
   { provider: 'gemini', test: /^gemini-2\.5-pro(-|$)/i, tpm: 120000 },
   { provider: 'gemini', test: /^gemini-2\.5-flash(-|$)/i, tpm: 300000 },
   { provider: 'anthropic', test: /^claude-(opus|sonnet)-/i, tpm: 80000 },

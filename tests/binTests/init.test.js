@@ -117,13 +117,13 @@ describe('initializeTestronautProject', () => {
     process.chdir(temp);
 
     shared.answers.push({ llmProvider: 'gemini' });
-    shared.answers.push({ geminiModel: 'gemini-2.5-flash' });
+    shared.answers.push({ geminiModel: 'gemini-4-hydrogen' });
 
     await initializeTestronautProject();
 
     const cfg = readJson(path.join(temp, 'testronaut-config.json'));
     expect(cfg.provider).toBe('gemini');
-    expect(cfg.model).toBe('gemini-2.5-flash');
+    expect(cfg.model).toBe('gemini-4-hydrogen');
     expect(cfg.tags).toEqual([]);
     expect(cfg.tagMatch).toBe('any');
     expect(cfg.addTags).toEqual([]);
@@ -132,7 +132,7 @@ describe('initializeTestronautProject', () => {
     expect(cfg.humanInput?.enabled).toBe(true);
     expect(cfg.humanInput?.timeoutSeconds).toBe(60);
     expect(cfg.rateLimits.models).toEqual({
-      'gemini-2.5-flash': { fallbackTPM: 300000 },
+      'gemini-4-hydrogen': { fallbackTPM: 300000 },
     });
 
     const envTxt = fs.readFileSync(path.join(temp, '.env'), 'utf8');
@@ -151,15 +151,15 @@ describe('initializeTestronautProject', () => {
     const temp = makeTempProject();
     process.chdir(temp);
     shared.answers.push({ llmProvider: 'anthropic' });
-    shared.answers.push({ anthropicModel: 'claude-sonnet-5' });
+    shared.answers.push({ anthropicModel: 'claude-sonnet-5-5' });
 
     await initializeTestronautProject();
 
     const cfg = readJson(path.join(temp, 'testronaut-config.json'));
     expect(cfg.provider).toBe('anthropic');
-    expect(cfg.model).toBe('claude-sonnet-5');
+    expect(cfg.model).toBe('claude-sonnet-5-5');
     expect(cfg.rateLimits.models).toEqual({
-      'claude-sonnet-5': { fallbackTPM: 80000 },
+      'claude-sonnet-5-5': { fallbackTPM: 80000 },
     });
     expect(fs.readFileSync(path.join(temp, '.env'), 'utf8')).toMatch(/ANTHROPIC_API_KEY=sk-ant-/);
     expect(shared.calls).toBe(2);

@@ -115,7 +115,7 @@ function getTokenizer(model) {
  * Estimate tokens for a given text under a model family.
  * Prefers a real tokenizer; falls back to bytes/4 heuristic.
  *
- * @param {string} model - Model identifier (e.g., 'gpt-4o', 'gemini-2.5-flash')
+ * @param {string} model - Model identifier (e.g., 'gpt-6.2-astra', 'gemini-4-hydrogen')
  * @param {string|any} text - Text or JSON-like payload to estimate
  * @returns {Promise<number>} estimated token count
  */

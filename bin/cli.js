@@ -13,6 +13,7 @@
  *   --model <id> / --model=<id>         → sets TESTRONAUT_MODEL env (wins over config file)
  *   --provider <id> / --provider=<id>   → sets TESTRONAUT_PROVIDER env (wins over config file)
  *   --turns <n> / --turns=<n>           → sets TESTRONAUT_TURNS env (wins over config file)
+ *   --head / --headed                    → launch a visible browser for live observation
  *   init / --init                        → scaffolds project + optional Playwright browsers
  *   --dev                                → use staging API base URL
  *   --help                               → prints help
@@ -55,6 +56,7 @@ import url from 'url';
 import { ensureBrowsers } from '../tools/playwrightSetup.js';
 import { discoverMissionFiles } from '../core/missionDiscovery.js';
 import { loadMissionModule } from '../core/missionLoader.js';
+import { managedStartupFailure } from '../core/managedStartupFailure.js';
 import { loadConfig } from '../core/config.js';
 import { matchesTagFilter, normalizeTagMatch, normalizeTags } from '../core/tags.js';
 import { createTerminalUi } from './terminalUi.js';
@@ -67,7 +69,7 @@ import { applyOptimizationPolicy, OPTIMIZATION_MODES, OPTIMIZATION_OBJECTIVES, r
 process.env.PLAYWRIGHT_BROWSERS_PATH = process.env.PLAYWRIGHT_BROWSERS_PATH || '0';
 
 const TMP_DIR = path.resolve('./missions/tmp');
-const runId = `run_${Date.now()}`;
+const runId = process.env.TESTRONAUT_MANAGED_TAKEOVER === '1' && /^[a-zA-Z0-9_-]{1,100}$/.test(process.env.MANAGED_RUN_ID || '') ? process.env.MANAGED_RUN_ID : `run_${Date.now()}`;
 const startTime = new Date();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLI_VERSION = JSON.parse(
@@ -109,6 +111,12 @@ const uploadScreenshots = !args.includes('--no-upload-screenshots');
 args = args.filter(arg => arg !== '--no-upload-screenshots');
 const strictRecoveryFlag = args.includes('--strict-recovery');
 args = args.filter(arg => arg !== '--strict-recovery');
+const humanInteraction = args.includes('--human-interaction');
+args = args.filter(arg => arg !== '--human-interaction');
+if (humanInteraction) process.env.TESTRONAUT_HUMAN_INTERACTION = '1';
+const headedMode = humanInteraction || args.includes('--head') || args.includes('--headed');
+args = args.filter(arg => arg !== '--head' && arg !== '--headed');
+if (headedMode) process.env.TESTRONAUT_HEADED = '1';
 process.env.TESTRONAUT_SCREENSHOTS = screenshotsEnabled ? '1' : '0';
 
 let sessionMode = 'isolated';
@@ -895,6 +903,8 @@ Options:
   --guardrails[=<mode>]      Opt in to Jev guardrails: live (default), shadow, or off
   --beta-model-routing      Enable beta model switching for cost, balanced, or speed
   --session=<mode>          Browser auth reuse: isolated (default) or shared-auth
+  --human-interaction      Enable local headed browser takeover (pause/resume/cancel)
+  --head, --headed          Show the live browser while the agent works
   -o, --options key=value   Set run options, such as mfa=github-test-mfa or inbox=github-staging
   --dev                     Use the staging API base URL
   --vercel-bypass=<secret>  Send Vercel protection bypass header for protected deployments
@@ -925,6 +935,7 @@ Examples:
   ${cliName} upload
   ${cliName} serve
   ${cliName} init
+  ${cliName} checkout.mission.js --head
   ${cliName} --tag authentication --tag smoke
   ${cliName} --add-tag staging --add-tag full-test-run
 `;
@@ -1014,7 +1025,7 @@ if (optimizationPolicy.objective === 'tokens' && optimizationPolicy.mode !== 'of
 if (optimizationPolicy.routingRequested && !optimizationPolicy.betaModelRouting) {
   console.warn('⚠️ Model routing is beta and remains disabled. Add --beta-model-routing or optimization.beta.modelRouting=true to enable it.');
 }
-const outputDir = resolveReportDir(tagConfig);
+const outputDir = process.env.TESTRONAUT_MANAGED_TAKEOVER === '1' && process.env.TESTRONAUT_MANAGED_REPORT_DIR ? path.resolve(process.env.TESTRONAUT_MANAGED_REPORT_DIR) : resolveReportDir(tagConfig);
 process.env.TESTRONAUT_OUTPUT_DIR = outputDir;
 process.env.TESTRONAUT_RUN_ID = runId;
 
@@ -1174,6 +1185,7 @@ if (!jsonOutput) {
 
 const runFile = async (filePath) => {
   const modulePath = resolveMissionPath(filePath, { cwd: process.cwd(), missionsRoot });
+  const managedStartTime = Date.now();
   try {
     if (!fs.existsSync(modulePath)) {
       const suggestion = closestMissionMatch(filePath, discoveredMissions);
@@ -1205,12 +1217,16 @@ const runFile = async (filePath) => {
         durationMs: Math.max(0, missionFileEndTime - missionFileStartTime),
       });
       const missionResults = Array.isArray(result) ? result : [result];
-      return !missionResults.some(item => item?.status === 'failed' || (strictRecovery && item?.status === 'recovered'));
+      return !missionResults.some(item => ['failed', 'human_action_required'].includes(item?.status) || (strictRecovery && item?.status === 'recovered'));
     }
     console.error(`❌ Mission does not export executeMission(): ${filePath}`);
   } catch (err) {
     console.error(`❌ Error running mission: ${filePath}`);
     console.error(`   ${err?.message || err}`);
+    if (process.env.TESTRONAUT_MANAGED_TAKEOVER === '1') {
+      const endTime = Date.now();
+      allResults.push({ file: path.relative(process.cwd(), modulePath), result: managedStartupFailure(err), startTime: managedStartTime, endTime, durationMs: Math.max(0, endTime - managedStartTime) });
+    }
   }
   return false;
 };
@@ -1291,6 +1307,9 @@ const report = {
     totalMissions: flatMissions.length,
     passed: flatMissions.filter(m => m.status === 'passed').length,
     recovered: flatMissions.filter(m => m.status === 'recovered').length,
+    humanAssisted: flatMissions.filter(m => m.humanAssisted).length,
+    unattendedPassed: flatMissions.filter(m => m.status === 'passed' && !m.humanAssisted).length,
+    humanActionRequired: flatMissions.filter(m => m.status === 'human_action_required').length,
     failed: flatMissions.filter(m => m.status === 'failed').length,
   },
   missions: flatMissions

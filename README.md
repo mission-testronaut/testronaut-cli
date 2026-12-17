@@ -4,6 +4,160 @@
 
 Define complete user journeys as plain-English *missions*. Testronaut reasons about the interface, chooses browser actions, adapts as the journey unfolds, and produces inspectable reports from real browser sessions.
 
+Watch a mission run in a visible browser with head mode:
+
+```bash
+npx testronaut checkout.mission.js --head
+```
+
+`--headed` is an equivalent alias. The agent can still pause and ask for short
+human input in the terminal; use `--no-human-input` when an unattended run must
+never prompt.
+
+Opt into local browser takeover:
+
+```bash
+npx testronaut checkout.mission.js --human-interaction
+```
+
+This launches a headed browser and requires an interactive terminal and a local
+graphical display (including a working display in WSL/Linux). Type `pause` and
+press Enter to request control. **Wait for “Agent paused” before touching the
+browser**: an in-flight browser action or model request must finish first. Use
+the existing browser window, then type `resume` and press Enter to return
+control, or `cancel` to stop. The agent re-inspects the page and discards pending
+actions after handback. Completing a challenge never automatically resumes it.
+
+The agent can request the same handoff for CAPTCHA, login, or other human-only
+steps. It does not solve challenges itself. The terminal shows the mission and
+reason; handback authorizes continuation only within the original mission scope.
+The website keeps running while the agent waits, so sessions can still expire.
+
+The waiting timeout defaults to 300 seconds; configure it with
+`TESTRONAUT_HUMAN_INTERACTION_TIMEOUT` (positive seconds). Timeout, terminal
+closure, or cancellation stops the run with a structured `human_action_required`
+result and closes the browser. JSON reports retain `status` and add
+`humanAssisted`, `interventions`, and summary counts for `humanAssisted` and
+`unattendedPassed`. HTML reports label assisted runs and show intervention
+reasons, durations, and outcomes.
+
+Headless runs retain the existing structured handoff behavior. Local takeover
+cannot attach to remote browsers or external-control/IPC hosts. Short verification
+code prompts still work; takeover commands are suspended while that prompt owns
+the terminal. `--no-human-input` disables short-code prompts; omit
+`--human-interaction` to disable browser takeover.
+
+A synthetic headed-browser check is available without model credentials or an
+external website:
+
+```bash
+xvfb-run -a node tests/fixtures/verify-local-handoff.mjs
+```
+
+On a desktop with a display already configured, omit `xvfb-run -a`. The fixture
+simulates a human click and checks that session state survives and explicit
+handback is still required.
+
+Native HTML dropdowns use the `select_option` tool with `selector` and exactly
+one of `label` (visible text) or `value`. An optional `frame` scopes the selector
+to an iframe. The tool waits for matching options, dispatches normal input/change
+events, and verifies the selected value. Select dependent parents first, then
+inspect and select the child dropdown.
+
+Chrome permission prompts use `browser_permission`. It supports `geolocation`,
+`notifications`, `camera`, and `microphone`, with four actions:
+
+- `inspect` reads the current permission state.
+- `deny` blocks the permission for the current site.
+- `allow` grants the permission when the mission explicitly authorizes it.
+- `reset` restores the selected site's permission to `prompt`.
+
+For a survey that can select a store manually, authorize the mission to deny
+optional location access. Before the site requests location, the agent can call:
+
+```js
+browser_permission({ permission: 'geolocation', action: 'deny' })
+```
+
+If Chrome already has a permission bubble open, changing the decision alone can
+leave the original request waiting. When the mission permits reloading the page,
+the agent can clear that prompt and let the site retry with the new decision:
+
+```js
+browser_permission({ permission: 'geolocation', action: 'deny', reload: true })
+```
+
+Reloading can discard unsaved form values. Without authorization to reload,
+change the decision without `reload` and request human assistance if needed.
+
+For an authorized geolocation test, supply the test location explicitly:
+
+```js
+browser_permission({
+  permission: 'geolocation',
+  action: 'allow',
+  geolocation: { latitude: 51.05, longitude: -114.07, accuracy: 15 },
+})
+```
+
+The tool operates on the active HTTPS site's origin (HTTP localhost is supported
+for local tests). Permission decisions persist for the browser context and
+survive tab changes. Each decision changes one permission for one origin;
+`reset` leaves other site decisions intact. Geolocation emulation applies to
+the whole browser context, so use a separate context for tests needing different
+locations. Coordinates must come from the authorized mission data.
+
+The tool verifies the resulting permission state and records it in the normal
+tool trace. A `prompt` state does not indicate whether a permission bubble is
+currently open. After responding, the agent re-inspects the page; the site may
+need its location action retried or a permitted reload to leave a loading overlay.
+JavaScript alerts and confirms continue to use `prepare_dialog_response`.
+Implementation references: [Chrome permission overrides](https://chromedevtools.github.io/devtools-protocol/tot/Browser/#method-setPermission)
+and [Playwright geolocation emulation](https://playwright.dev/docs/api/class-browsercontext#browser-context-set-geolocation).
+
+Embedded runners can set `TESTRONAUT_HUMAN_INPUT_TRANSPORT=ipc` when launching
+Node with an IPC channel. The input tool sends `testronaut:human_input_request`
+with `requestId`, `prompt`, `codeType`, and `timeoutMs`; the host replies with
+`testronaut:human_input_response`, the same `requestId`, and `value` (or `error`).
+The tool sends `testronaut:human_input_closed` with `accepted` after validating
+the answer or closing the request. Hosts must ignore log text when deciding
+whether input is currently awaited. Browser takeover acknowledgments remain
+active during input waits. `codeType: "browser_handoff"` lets the host distinguish
+a human browser step from a numbered opinion question.
+
+`TESTRONAUT_CONTEXT_PATH` optionally points to a host-maintained JSON file of
+updated mission data. Changes are read before the next reasoning turn; replace
+the file atomically and restrict access when storing personal information.
+Successful missions can remain open for browser review; failed missions and
+human handoffs return immediately so hosts can publish their current state.
+
+In head mode, Testronaut prefers premium humanized pointer movement: click paths
+curve naturally and land within the target instead of its exact center. If the
+service or entitlement is unavailable, the run falls back to direct Playwright
+clicks. To require the capability instead, add this to `testronaut-config.json`:
+
+```json
+{
+  "pointer": {
+    "movement": "humanized",
+    "requirement": "required"
+  }
+}
+```
+
+Use `"movement": "direct"` to disable it in head mode. The equivalent environment
+variables are `TESTRONAUT_POINTER_MOVEMENT` and `TESTRONAUT_POINTER_REQUIREMENT`.
+
+Head mode requires a graphical desktop session. On Linux, `DISPLAY` or
+`WAYLAND_DISPLAY` must be available. A remote shell or CI runner normally has no
+visible desktop; run the command in a local desktop terminal or use display
+forwarding. `xvfb-run` can satisfy Chromium in automation, but its virtual
+display is not visible to the user unless a desktop viewer is connected. See
+[remote development server setup](https://docs.testronaut.app/docs/guides/remote-headed-browser)
+for X11 forwarding and a private noVNC viewer. If you only need to type an MFA
+code in the terminal, omit `--head`, `--headed`, and `--human-interaction`;
+short-code prompts work headlessly.
+
 **Official Testronaut ecosystem:** [testronaut.app](https://testronaut.app) · [Documentation](https://docs.testronaut.app) · [Mission Control](https://mission.testronaut.app) · [npm](https://www.npmjs.com/package/testronaut)
 
 > This repository contains the official Testronaut CLI maintained as part of the Testronaut project.
@@ -149,11 +303,30 @@ Choose your preferred LLM at init or via environment variables.
 testronaut init
 
 # Or override anytime
-TESTRONAUT_PROVIDER=gemini TESTRONAUT_MODEL=gemini-3.8-flash testronaut
+TESTRONAUT_PROVIDER=gemini TESTRONAUT_MODEL=gemini-4-hydrogen testronaut
 ```
 
 Run `testronaut init` again to change the configured model or provider. Other
 project settings and the existing `.env` file are preserved.
+
+### External browser lifecycle status
+
+Integrations that supervise a remote Playwright browser can request an atomic
+browser lifecycle descriptor:
+
+```bash
+TESTRONAUT_BROWSER_STATUS_PATH=/run/testronaut/browser-status.json testronaut
+```
+
+The file reports `connecting`, `available`, `closed`, or `unavailable`, plus a
+monotonic `revision`, timestamp, reason, and whether closure was expected.
+`Browser.disconnected` and browser-context closure produce immediate updates;
+while available, the descriptor is refreshed every two seconds. Override that
+interval with `TESTRONAUT_BROWSER_STATUS_HEARTBEAT_MS` (minimum 500 ms).
+
+The file is written atomically with mode `0600`. It contains no page URLs,
+survey data, or credentials. A live-view iframe disconnect is independent of
+this lifecycle channel and must not be treated as browser closure.
 
 ### Token-rate override
 
@@ -178,9 +351,9 @@ Current supported providers:
 
 | Provider | Example Models |
 |-----------|----------------|
-| **OpenAI** | gpt-5.6, gpt-5.6-terra, gpt-5.6-luna, gpt-5.5, and legacy GPT/o-series models |
-| **Google Gemini** | gemini-3.8-flash, gemini-3.7-flash, gemini-3.6-flash, gemini-3.5-flash-lite, gemini-3.1-pro-preview, Gemini 2.5 legacy models |
-| **Anthropic Claude** | claude-sonnet-5, claude-opus-5, claude-haiku-4-5 |
+| **OpenAI** | GPT-6 frontier models plus active legacy GPT-5, GPT-4.1, GPT-4o, and o3 models |
+| **Google Gemini** | Gemini 4, stable Gemini 3 Flash models, and active Gemini 2.5 Flash-Lite |
+| **Anthropic Claude** | Claude 5.5 frontier models plus active Claude 5 and Claude 4.x models |
 
 The canonical Claude provider ID is `anthropic`; `claude` is also accepted as a CLI alias.
 
@@ -578,17 +751,17 @@ completed turn to choose the model for the next turn. Start in shadow mode to
 record eligibility without changing models:
 
 ```bash
-TESTRONAUT_JEV_ROUTING=shadow TESTRONAUT_JEV_FAST_MODEL=gpt-5.6-luna testronaut
+TESTRONAUT_JEV_ROUTING=shadow TESTRONAUT_JEV_FAST_MODEL=gpt-6-luna testronaut
 ```
 
 After reviewing the recommendations, enable one-turn live routing:
 
 ```bash
-TESTRONAUT_JEV_ROUTING=live TESTRONAUT_JEV_FAST_MODEL=gpt-5.6-luna testronaut
+TESTRONAUT_JEV_ROUTING=live TESTRONAUT_JEV_FAST_MODEL=gpt-6-luna testronaut
 ```
 
-The family-local defaults are `gpt-5.6-luna` for OpenAI,
-`gemini-3.5-flash-lite` for Gemini, and `claude-haiku-4-5` for Anthropic. An
+The family-local defaults are `gpt-6-luna` for OpenAI,
+`gemini-3.5-flash-lite` for Gemini, and `claude-haiku-5-5` for Anthropic. An
 explicit `TESTRONAUT_JEV_FAST_MODEL` must still belong to the active provider
 family. Routing uses Jev's selected `fast_model` probability with a default
 threshold of 40%; change it with `TESTRONAUT_JEV_ROUTING_THRESHOLD`.
@@ -674,3 +847,22 @@ MIT
 
 If Testronaut saves you time, consider fueling the mission:  
 [![Donate](https://img.shields.io/badge/Donate-Coffee%20Fuel%20for%20Testronaut-ff813f?style=for-the-badge&logo=buy-me-a-coffee&logoColor=white)](https://buymeacoffee.com/testronaut)
+
+### Managed browser control (staging integration)
+
+The managed runtime sets `TESTRONAUT_MANAGED_TAKEOVER=1` and supplies run-scoped
+worker credentials. The agent attaches to the existing isolated loopback browser
+context, preserving the session across human takeover. It acknowledges pauses at
+safe boundaries, waits through viewer disconnects, and re-inspects before
+acknowledging explicit handback. Stop and expiry end the run.
+
+Managed runs use the bundled Playwright client even when repository production
+installation omits development dependencies. The runtime also supplies the run ID
+and report directory. Startup failures produce fixed, safe report messages;
+unknown exceptions do not enter report content. Form input values are removed
+from managed DOM snapshots. This is not general screenshot or text redaction.
+
+The app and infrastructure provide authorization, entitlement checks, viewer
+ownership, notifications, independent browser expiry, and report storage. This
+integration does not expose a public debugging endpoint or transfer a local
+browser to the cloud. Managed screenshots are currently disabled by the runtime.
