@@ -66,12 +66,16 @@ describe('runtime dependency compatibility', () => {
     const vite = lock.packages['node_modules/vite'];
     const rolldown = lock.packages['node_modules/rolldown'];
 
-    expect(pkg.devDependencies.vitest).toBe('^4.1.11');
     expect(lock.packages[''].devDependencies.vitest).toBe(pkg.devDependencies.vitest);
-    expect(vitest.version).toBe('4.1.12');
+    // Follow patch/minor updates while verifying the reviewed runner major and
+    // the package actually executing this suite. npm ci validates the range.
+    expect(vitest.version).toMatch(/^5\./);
+    const installedVitest = JSON.parse(fs.readFileSync(path.join(root, 'node_modules/vitest/package.json'), 'utf8'));
+    expect(installedVitest.version).toBe(vitest.version);
+    expect(vitest.engines.node).toContain('^22.12.0');
     expect(mocker.version).toBe(vitest.version);
     expect(vitest.dependencies['@vitest/mocker']).toBe(vitest.version);
-    expect(vitest.dependencies.vite).toContain('^8.0.0');
+    expect(vitest.peerDependencies.vite).toContain('^8.0.0');
     expect(vite.version).toBe('8.3.8');
     expect(vite.dev).toBe(true);
     expect(rolldown.version).toBe('1.2.19');
