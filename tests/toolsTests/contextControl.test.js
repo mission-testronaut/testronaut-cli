@@ -99,6 +99,21 @@ describe('sanitizeHeavyToolHistory', () => {
 });
 
 describe('pruneConversationContext', () => {
+  it('retains the original mission alongside newer runtime data through repeated pruning', () => {
+    const mission = { role: 'user', content: 'Remove matching-prefix tasks only when their status is Queued. Preserve all other tasks.' };
+    const data = { role: 'user', content: 'Updated user-supplied mission data: {"cleanupPrefix":"cleanup-42-"}' };
+    let messages = [{ role: 'system', content: 'Browser agent' }, mission, data];
+    for (let i = 0; i < 50; i++) {
+      messages.push({ role: 'assistant', tool_calls: [{ id: `read-${i}`, type: 'function', function: { name: 'get_dom', arguments: '{}' } }] });
+      messages.push({ role: 'tool', tool_call_id: `read-${i}`, content: 'Current task rows' });
+      messages = pruneConversationContext(messages);
+      expect(messages).toContain(mission);
+      expect(messages).toContain(data);
+      expect(messages.filter(message => message === mission)).toHaveLength(1);
+      expect(messages.filter(message => message === data)).toHaveLength(1);
+      expect(messages.length).toBeLessThanOrEqual(43);
+    }
+  });
   it('always keeps all system messages, even if over the non-system limit', () => {
     const messages = [
       { role: 'system', content: 'sys-1' },
@@ -114,10 +129,10 @@ describe('pruneConversationContext', () => {
     // All system messages must be present
     expect(pruned.filter(m => m.role === 'system').length).toBe(2);
 
-    // Only the last 2 non-system messages should be kept: a-2 and u-2 or similar ordering
+    // The original goal remains anchored alongside the two-message tail.
     const nonSystem = pruned.filter(m => m.role !== 'system');
-    expect(nonSystem.length).toBeLessThanOrEqual(2);
-    expect(nonSystem.map(m => m.content)).toEqual(['u-2', 'a-2']);
+    expect(nonSystem.length).toBeLessThanOrEqual(3);
+    expect(nonSystem.map(m => m.content)).toEqual(['u-1', 'u-2', 'a-2']);
   });
 
   it('keeps the latest real user instruction as an anchor for long tool histories', () => {
