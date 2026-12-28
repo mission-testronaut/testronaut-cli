@@ -1143,6 +1143,10 @@ export class ChromeBrowser {
       throw new Error('No clickable locator became ready');
     }
     const verifyRadio = await prepareRadioVerification(chosen);
+    // Capture evidence while the selected element still exists. A successful
+    // removal/navigation can detach it; reading the locator afterwards waits
+    // for a replacement and can describe a different element.
+    const preview = await chosen.evaluate(el => el.outerHTML?.slice(0, 80)).catch(() => '<locator>');
     // do the click (humanized policy → standard → hover+click → JS click)
     try {
       const humanized = await this._humanizedClick(chosen);
@@ -1166,11 +1170,17 @@ export class ChromeBrowser {
 
       // 1) Move past transient URLs (loading/callback/redirect/etc.)
       try {
-        await this._waitPastTransientUrls({
-          urlChangedFrom: true,
-          transientUrlRe: transientUrlRe ?? this.DEFAULT_TRANSIENT_URL_RE,
-          timeoutMs: Math.max(0, endBy - Date.now()),
-        });
+        const currentUrl = this.page.url();
+        const transientPattern = transientUrlRe ?? this.DEFAULT_TRANSIENT_URL_RE;
+        // In-page actions need not change URL. Only wait for URL stabilization
+        // after actual navigation or while a known transient route is visible.
+        if (currentUrl !== prevUrl || transientPattern?.test(currentUrl)) {
+          await this._waitPastTransientUrls({
+            urlChangedFrom: currentUrl !== prevUrl ? prevUrl : undefined,
+            transientUrlRe: transientPattern,
+            timeoutMs: Math.max(0, endBy - Date.now()),
+          });
+        }
       } catch { /* best effort, don’t fail here */ }
 
       // 2) Wait for loaders to vanish for a quiet window
@@ -1202,7 +1212,6 @@ export class ChromeBrowser {
       });
     }
 
-    const preview = await chosen.evaluate(el => el.outerHTML?.slice(0, 80)).catch(() => '<locator>');
     return `clicked ${preview}`;
   }
 
