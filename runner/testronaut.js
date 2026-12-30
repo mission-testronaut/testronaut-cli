@@ -33,6 +33,7 @@ import { loadConfig, enforceTurnBudget, getRetryLimit, getDomListLimit, getAutom
 import { normalizeTags } from '../core/tags.js';
 import { launchProtocol, unwrapLaunchProtocol } from '../core/launchProtocol.js';
 import { humanActionMetadata } from '../core/humanAction.js';
+import { assertOrdinaryExecution } from '../core/retiredExecution.js';
 
 export { launchProtocol };
 export { classifyHumanAction, humanActionMetadata } from '../core/humanAction.js';
@@ -60,6 +61,7 @@ const formatListLimit = (v) => v === Infinity ? 'all' : v;
 export async function runMissions({ preMission, mission, postMission, tags = [], recovery }, missionName) {
   // 1) Config and turn budget (with guardrails)
   const cfg = await loadConfig();
+  assertOrdinaryExecution(cfg);
   const { effectiveMax, limits, notes } = enforceTurnBudget(cfg);
   const maxTurns = effectiveMax;
   const retryInfo = getRetryLimit(cfg);

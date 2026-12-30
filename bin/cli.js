@@ -58,6 +58,7 @@ import { discoverMissionFiles } from '../core/missionDiscovery.js';
 import { loadMissionModule } from '../core/missionLoader.js';
 import { managedStartupFailure } from '../core/managedStartupFailure.js';
 import { loadConfig } from '../core/config.js';
+import { assertOrdinaryExecution, ordinaryExecutionArgs } from '../core/retiredExecution.js';
 import { matchesTagFilter, normalizeTagMatch, normalizeTags } from '../core/tags.js';
 import { createTerminalUi } from './terminalUi.js';
 import { summarizeJevUsage } from '../core/jevUsage.js';
@@ -91,7 +92,9 @@ const API_KEY_PROMPT = {
   mask: '*',
 };
 
-let args = process.argv.slice(2);
+let args;
+try { args = ordinaryExecutionArgs(process.argv.slice(2)); }
+catch (error) { console.error(`❌ ${error.message}`); process.exit(1); }
 
 const jsonOutput = args.includes('--json');
 const quietOutput = args.includes('--quiet') || jsonOutput;
@@ -1009,6 +1012,7 @@ const {
 } = await discoverMissionFiles({ cwd: process.cwd() });
 for (const warning of missionDiscoveryWarnings) console.warn(`⚠️ ${warning}`);
 const tagConfig = await loadConfig(process.cwd());
+assertOrdinaryExecution(tagConfig);
 const strictRecovery = strictRecoveryFlag || tagConfig?.recovery?.failBuild === true;
 const optimizationPolicy = resolveOptimizationPolicy({ config: tagConfig });
 if (!optimizationPolicy.valid) {

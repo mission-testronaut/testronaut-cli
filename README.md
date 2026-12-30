@@ -866,3 +866,10 @@ The app and infrastructure provide authorization, entitlement checks, viewer
 ownership, notifications, independent browser expiry, and report storage. This
 integration does not expose a public debugging endpoint or transfer a local
 browser to the cloud. Managed screenshots are currently disabled by the runtime.
+
+## Code execution research closeout
+
+The 01–03E research programme is closed. Ordinary browser tools remain supported;
+retired batch/code and experimental evidence settings fail explicitly. Existing
+human-assisted execution and JEV controls remain available. See the
+[closeout and compatibility record](docs/code-execution-closeout.md).
