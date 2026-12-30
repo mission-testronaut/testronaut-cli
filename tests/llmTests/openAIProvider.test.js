@@ -51,6 +51,11 @@ describe('OpenAIProvider', () => {
     });
   });
 
+  it('retains resolved-model metadata without research request tracing', async () => {
+    shared.responseFactory = () => ({ model: 'resolved-model', choices: [{message:{role:'assistant',content:'hello'}}], usage:{} });
+    expect(await new OpenAIProvider({apiKey:'sk-test'}).chat({model:'requested-model',messages:[]})).toMatchObject({resolvedModel:'resolved-model'});
+  });
+
   it('throws without apiKey', () => {
     expect(() => new OpenAIProvider({})).toThrow(/OPENAI_API_KEY/i);
   });
