@@ -37,6 +37,12 @@ describe('cli/testronaut.runMissions (with enforceTurnBudget)', () => {
     getPointerConfig.mockReturnValue({ movement: 'direct', requirement: 'preferred', source: 'default' });
   });
 
+  it('rejects retired execution config before invoking the agent', async () => {
+    loadConfig.mockResolvedValue({ execution: { strategy: 'code' } });
+    await expect(runMissions({ mission: 'ordinary mission' }, 'retired')).rejects.toThrow(/no longer supported/);
+    expect(runAgent).not.toHaveBeenCalled();
+  });
+
   it('passes effectiveMax to runAgent and logs any notes', async () => {
     loadConfig.mockResolvedValue({ maxTurns: 999 });
     enforceTurnBudget.mockReturnValue({

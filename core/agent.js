@@ -23,6 +23,7 @@
  */
 
 import 'dotenv/config';
+import { assertOrdinaryExecution } from './retiredExecution.js';
 import { createLocalHumanControl, HumanControlStopped } from './localHumanControl.js';
 import { createManagedHumanControl } from './managedHumanControl.js';
 import { ChromeBrowser } from '../tools/chromeBrowser.js';
@@ -44,6 +45,7 @@ import { holdBrowserOpenForReview } from './externalControl.js';
  * @returns {Promise<Array<{missionName:string, submissionType:string, submissionName:string|null, status:'passed'|'recovered'|'failed', steps:any[], startTime:number, endTime:number}>>}
  */
 export async function runAgent(goals, missionName, maxTurns = 20, retryLimit, opts = {}) {
+  assertOrdinaryExecution(opts);
   const browser = new ChromeBrowser({
     domListLimit: opts.domListLimit,
     debug: opts.debug,
