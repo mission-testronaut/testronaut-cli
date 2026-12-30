@@ -392,7 +392,12 @@ describe('turnLoop', () => {
       isClosureTurn: true,
       result: '❌ Mission incomplete',
       tokensUsed: 4,
+      modelRequests: 1,
+      cachedInputTokens: null,
+      reasoningTokens: null,
+      cacheWriteInputTokens: 0,
     });
+    expect(result.steps.at(-1).inferenceMs).toBeGreaterThanOrEqual(0);
   });
 
   it('does not report mission success when a tool succeeds but the goal remains unfulfilled', async () => {
@@ -572,6 +577,8 @@ describe('turnLoop', () => {
     try {
       const result = await turnLoop(browser, baseMessages(), 2, 0, 0, {}, { steps: [], missionName: 'demo' });
       expect(shared.chatMock.mock.calls.map(([request]) => request.model)).toEqual(['stub-model', 'stub-fast', 'stub-model']);
+      expect(result.steps.map(step => step.modelRequests)).toEqual([1, 2]);
+      expect(result.steps[1].inferenceMs).toBeGreaterThanOrEqual(0);
       expect(result.steps[1].modelRouting).toMatchObject({ fallback: true, selectedModel: 'stub-model' });
       expect(result.steps[1].events).toContain('↩️ Jev route fallback to stub-model');
     } finally {

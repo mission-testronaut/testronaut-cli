@@ -22,6 +22,8 @@ Exact retired environment keys are rejected when populated: TESTRONAUT_EXECUTION
 
 ## Shared behavior retained pending separate review
 
+Release scope: npm 2.5.3 contains retirement compatibility handling, but not this telemetry patch. PR #199 merged into the retirement review branch rather than main. This follow-up integrates its preserved commit `fa767771e43231a1754bb8da8ce01473de907155` onto the 2.5.3 main baseline; it does not publish a new package or reopen research. The fields below describe this integration, not telemetry guaranteed in npm 2.5.3.
+
 Additive step telemetry from the research working tree is preserved: modelRequests, inferenceMs, toolCalls, humanWaitMs, cachedInputTokens, reasoningTokens and cacheWriteInputTokens, including closure usage. OpenAI resolvedModel remains returned. Terra's existing function-tool reasoning setting stays unchanged. These are retention decisions, not endorsement of research efficacy.
 
 Compatibility concerns remain open: absent cache-write usage is still assumed zero for non-Anthropic providers and unknown for Anthropic; cache/reasoning reads otherwise remain null when missing. modelRequests counts logical chat dispatches, not every SDK/native retry. Inference/tool/human timings are inclusive and can overlap. These fields are not authoritative invoice accounting. Full-content tracing is not reintroduced. Existing report statuses, verification semantics, human-assisted fields and redaction behavior are unchanged.
