@@ -461,6 +461,7 @@ export const turnLoop = async (
       result: '🟡 In Progress',
       missionName,
     };
+    const boundaryStart = Date.now();
     const localBoundary = await ctx.localControl?.checkpoint();
     const boundaryControl = await waitForExternalControl();
     if (localBoundary?.resumed) boundaryControl.resumed = true;
@@ -477,6 +478,7 @@ export const turnLoop = async (
       }
     }
     if (boundaryControl.resumed) {
+      step.humanWaitMs = (step.humanWaitMs || 0) + Date.now() - boundaryStart;
       messages.push({ role: 'user', content: 'A human temporarily controlled the browser. Re-observe the current page and continue from its actual state. Do not assume the previously planned action is still appropriate.' });
       await pushDOMAssistant(browser, messages, agentMemory, { limit: 15000 });
       step.events.push('👤 Human returned browser control; refreshed the page state.');
@@ -573,6 +575,8 @@ export const turnLoop = async (
         continue;
       }
       let modelResponse;
+      const inferenceStart = Date.now();
+      step.modelRequests = 1;
       try {
         modelResponse = await llm.chat({ model: turnModel, messages, tools: activeToolsSchema });
       } catch (routingError) {
@@ -582,8 +586,9 @@ export const turnLoop = async (
         modelRouting.selectedModel = MODEL_ID;
         step.model = MODEL_ID;
         step.events.push(`↩️ Jev route fallback to ${MODEL_ID}`);
+        step.modelRequests++;
         modelResponse = await llm.chat({ model: MODEL_ID, messages, tools: activeToolsSchema });
-      }
+      } finally { step.inferenceMs = Date.now() - inferenceStart; }
       const { message, usage, headers } = modelResponse;
       response = { message, usage, headers };
       updateLimitsFromHeaders(modelRouting.selectedModel, headers);
@@ -633,14 +638,19 @@ export const turnLoop = async (
       step.tokensUsed = tokensUsed;
       step.inputTokens = usage.input_tokens ?? usage.prompt_tokens ?? usage.providerRaw?.input_tokens ?? usage.providerRaw?.prompt_tokens;
       step.outputTokens = usage.output_tokens ?? usage.completion_tokens ?? usage.providerRaw?.output_tokens ?? usage.providerRaw?.completion_tokens;
+      step.cachedInputTokens = usage.providerRaw?.prompt_tokens_details?.cached_tokens ?? usage.providerRaw?.cache_read_input_tokens ?? usage.providerRaw?.cachedContentTokenCount ?? null;
+      step.reasoningTokens = usage.providerRaw?.completion_tokens_details?.reasoning_tokens ?? usage.providerRaw?.thoughtsTokenCount ?? null;
+      step.cacheWriteInputTokens = usage.providerRaw?.cache_creation_input_tokens ?? (PROVIDER_ID === 'anthropic' ? null : 0);
       recordTokenUsage(turnTimestamps, tokensUsed);
       ({ turnTimestamps, totalTokensUsed } = pruneOldTokenUsage(turnTimestamps));
       console.log(`📈 Running Total Tokens Used (Rolling 60s): ${totalTokensUsed}`);
       step.totalTokensUsed = totalTokensUsed;
     }
 
+    const responseControlStart = Date.now();
     const responseControl = await ctx.localControl?.checkpoint();
     if (responseControl?.resumed) {
+      step.humanWaitMs = (step.humanWaitMs || 0) + Date.now() - responseControlStart;
       step.events.push('Discarded pending model response after human takeover.');
       step.result = 'Human intervention completed';
       recordStep(step);
@@ -666,7 +676,9 @@ export const turnLoop = async (
       { storageStatePath: process.env.TESTRONAUT_STORAGE_STATE_PATH },
     );
     if (humanAction && ctx.localControl) {
+      const humanWaitStart = Date.now();
       await ctx.localControl.checkpoint(humanAction);
+      step.humanWaitMs = (step.humanWaitMs || 0) + Date.now() - humanWaitStart;
       step.events.push('Human intervention completed; explicit control handback received.');
       step.result = 'Human intervention completed';
       recordStep(step);
@@ -695,6 +707,7 @@ export const turnLoop = async (
       let browserChangedByHuman = false;
 
       for (const call of msg.tool_calls) {
+        const toolStart = Date.now();
         const fnName = call.function.name;
         const args = JSON.parse(call.function.arguments || '{}');
         const safeArgs = redactArgs(fnName, args);
@@ -708,6 +721,7 @@ export const turnLoop = async (
           const localToolControl = await ctx.localControl?.checkpoint();
           const toolControl = await waitForExternalControl();
           if (localToolControl?.resumed) toolControl.resumed = true;
+          if (toolControl.resumed) step.humanWaitMs = (step.humanWaitMs || 0) + Date.now() - toolStart;
           browserChangedByHuman ||= toolControl.resumed;
           if (browserChangedByHuman) {
             result = 'SKIPPED: A human changed the browser while this action was pending. Re-observe the page before choosing another action.';
@@ -742,6 +756,8 @@ export const turnLoop = async (
           hadToolIssues = true;
         }
 
+        step.toolCalls = [...(step.toolCalls || []), { name: fnName, durationMs: Date.now() - toolStart, failed: Boolean(errorMessage) }];
+        if (fnName === "request_human_input") step.humanWaitMs = (step.humanWaitMs || 0) + Date.now() - toolStart;
         const dialogEvents = browser?.drainDialogEvents?.() || [];
         if (dialogEvents.length) {
           step.dialogs = step.dialogs || [];
@@ -1228,13 +1244,20 @@ export const turnLoop = async (
   });
 
   try {
-    const closureResponse = await llm.chat({ model: MODEL_ID, messages, tools: [] });
+    const closureInferenceStart = Date.now();
+    closureStep.modelRequests = 1;
+    let closureResponse;
+    try { closureResponse = await llm.chat({ model: MODEL_ID, messages, tools: [] }); }
+    finally { closureStep.inferenceMs = Date.now() - closureInferenceStart; }
     const msg = closureResponse?.message ?? { role: 'assistant', content: '' };
     const usage = closureResponse?.usage;
     if (usage) {
       closureStep.tokensUsed = usage.total_tokens || 0;
       closureStep.inputTokens = usage.input_tokens ?? usage.prompt_tokens ?? usage.providerRaw?.input_tokens ?? usage.providerRaw?.prompt_tokens;
       closureStep.outputTokens = usage.output_tokens ?? usage.completion_tokens ?? usage.providerRaw?.output_tokens ?? usage.providerRaw?.completion_tokens;
+      closureStep.cachedInputTokens = usage.providerRaw?.prompt_tokens_details?.cached_tokens ?? usage.providerRaw?.cache_read_input_tokens ?? usage.providerRaw?.cachedContentTokenCount ?? null;
+      closureStep.reasoningTokens = usage.providerRaw?.completion_tokens_details?.reasoning_tokens ?? usage.providerRaw?.thoughtsTokenCount ?? null;
+      closureStep.cacheWriteInputTokens = usage.providerRaw?.cache_creation_input_tokens ?? (PROVIDER_ID === 'anthropic' ? null : 0);
     }
     closureStep.summary = summarizeTurnIntentFromMessage(msg, { emoji: true });
     const finalResponse = finalResponseHandler(msg);

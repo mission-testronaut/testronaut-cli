@@ -70,6 +70,6 @@ export class OpenAIProvider {
     // Some SDK versions surface headers on `res.headers`, others on `res.response.headers`.
     headers = headers || res.headers || res.response?.headers;
 
-    return { message, usage, headers };
+    return { message, usage, headers, resolvedModel: res.model };
   }
 }

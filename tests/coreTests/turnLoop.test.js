@@ -133,6 +133,18 @@ function baseMessages() {
 describe('turnLoop', () => {
   let browser;
 
+  it('retains shared usage and request/tool timing without experimental schemas', async () => {
+    shared.chatMock.mockResolvedValueOnce({ message: { role: 'assistant', tool_calls: [{ id: 'read', function: { name: 'get_dom', arguments: '{}' } }] }, usage: { total_tokens: 15, input_tokens: 10, output_tokens: 5, providerRaw: { prompt_tokens_details: { cached_tokens: 4 }, completion_tokens_details: { reasoning_tokens: 2 } } } }).mockResolvedValueOnce({ message: { role: 'assistant', content: 'FINAL SUCCESS: done' } });
+    const result = await turnLoop(browser, baseMessages(), 2);
+    const step = result.steps.find(s => s.cachedInputTokens === 4);
+    expect(step).toMatchObject({ modelRequests: 1, cachedInputTokens: 4, reasoningTokens: 2, cacheWriteInputTokens: 0 });
+    expect(step.inferenceMs).toBeGreaterThanOrEqual(0);
+    expect(step.toolCalls[0]).toMatchObject({ name: 'get_dom', failed: false });
+    expect(step.toolCalls[0].durationMs).toBeGreaterThanOrEqual(0);
+    const names = shared.chatMock.mock.calls[0][0].tools.map(t => t.function.name);
+    expect(names).not.toContain('execute_chunk'); expect(names).not.toContain('read_evidence');
+  });
+
   it('passes a human selection to the next reasoning turn', async () => {
     const answer = { ok: true, humanInputProvided: true, codeType: 'choice', value: '10' };
     shared.chromeToolSpies.request_human_input.mockResolvedValueOnce(answer);
@@ -380,7 +392,12 @@ describe('turnLoop', () => {
       isClosureTurn: true,
       result: '❌ Mission incomplete',
       tokensUsed: 4,
+      modelRequests: 1,
+      cachedInputTokens: null,
+      reasoningTokens: null,
+      cacheWriteInputTokens: 0,
     });
+    expect(result.steps.at(-1).inferenceMs).toBeGreaterThanOrEqual(0);
   });
 
   it('does not report mission success when a tool succeeds but the goal remains unfulfilled', async () => {
@@ -560,6 +577,8 @@ describe('turnLoop', () => {
     try {
       const result = await turnLoop(browser, baseMessages(), 2, 0, 0, {}, { steps: [], missionName: 'demo' });
       expect(shared.chatMock.mock.calls.map(([request]) => request.model)).toEqual(['stub-model', 'stub-fast', 'stub-model']);
+      expect(result.steps.map(step => step.modelRequests)).toEqual([1, 2]);
+      expect(result.steps[1].inferenceMs).toBeGreaterThanOrEqual(0);
       expect(result.steps[1].modelRouting).toMatchObject({ fallback: true, selectedModel: 'stub-model' });
       expect(result.steps[1].events).toContain('↩️ Jev route fallback to stub-model');
     } finally {
